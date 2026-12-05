@@ -2,7 +2,7 @@
 
 MoonRunoff 用 MoonBit 实现累计已支付赔款三角、确定性准备金模型、未来支付分解和历史留出回测。准备金分析人员、暴露量数据工程师和模型复核人员可以复用同一组校验与数值 API，也可以通过 JSON 请求引擎集成到服务或命令行任务。代码采用 MIT 许可证。
 
-- 模块：`TWISTY2Ynb/moonrunoff@0.1.3`
+- 模块：`TWISTY2Ynb/moonrunoff@0.1.4`
 - [GitHub 源码](https://github.com/TWISTY2Ynb/moonrunoff)
 - [MoonCakes 中文说明及 API](https://mooncakes.io/docs/TWISTY2Ynb/moonrunoff)
 - [CI](https://github.com/TWISTY2Ynb/moonrunoff/actions/workflows/ci.yml)
@@ -28,7 +28,7 @@ MoonCakes 服务端独立选择构建环境；本项目的 CI 固定版本不代
 
 ```sh
 moon update
-moon add TWISTY2Ynb/moonrunoff@0.1.3
+moon add TWISTY2Ynb/moonrunoff@0.1.4
 ```
 
 在消费者包的 `moon.pkg` 中声明：
@@ -56,6 +56,18 @@ fn main raise {
 ```
 
 执行 `moon run .`。按事故期的最终赔款约为 `[180,216,252]`，未付准备金约为 `[0,36,112]`，总计约为 `148`。输出是 `moonrunoff/v1` JSON。Double 有舍入误差，不要使用十进制字符串完全相等作为验收条件。
+
+## 0.1.4 数值修复：零权重末期不再中断报告
+
+旧版可能在合法十进制因子、末期发展因子为 1 且尾因子为 1 时，将累计舍入差额扣到零权重支付上，导致报告异常。0.1.4 改为按条件权重逐期分配剩余准备金；最后一个实际支付期领取剩余预算，零权重期间保持零，不靠放宽负数容差或吞掉异常修复。
+
+以下最小样例同时覆盖默认自动拟合入口（四后端 CI 均执行相应回归）：
+
+```sh
+moon run cmd/moonrunoff -- --request '{"triangle":[[1,1.001,1.1011,1.1011],[1,1.001,1.1011],[1,1.001],[1]]}'
+```
+
+最年轻事故期的准备金约为 `0.1011`，未来发展期支付约为 `[0.001, 0.1001, 0]`；应输出完整 `moonrunoff/v1` 报告。零发展不应产生负支付；Double 精度下按容差对账，不承诺十进制精确会计。
 
 ## 从源码运行三条工作流
 

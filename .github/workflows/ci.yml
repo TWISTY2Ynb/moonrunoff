@@ -59,6 +59,8 @@ jobs:
           moon run examples/exposure --target ${{ matrix.target }}
           moon run examples/review --target ${{ matrix.target }}
           moon run cmd/moonrunoff --target ${{ matrix.target }} -- --request '{"triangle":[[100,150,180],[120,180],[140]]}'
+      - name: Exact-rational cashflow regressions on each backend
+        run: python tools/cashflow_differential.py --target ${{ matrix.target }}
       - name: Rational differential and instrumented coverage
         if: matrix.target == 'wasm-gc'
         run: |
