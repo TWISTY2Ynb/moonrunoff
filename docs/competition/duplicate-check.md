@@ -43,3 +43,9 @@ MoonActuary围绕生命表和保单，Runoff围绕事故期×发展期损失；�
 再次读取完整注册表中 runoff/chainladder/Bornhuetter/Cape Cod/赔款/准备金相关项，仍仅本项目预留；instant runoff voting 为选举算法不同语义。GitHub language:MoonBit bornhuetter 返回 0；cape_cod 返回 20 个转义/终端/PDF 字符串处理命中，逐项核对仓库和路径，非赔款模型。moonrunoff 仓库查询返回 0。上述结果 incomplete_results=false，单页限100；原始响应保存在仓库外，不以零同名替代语义对照。最终功能与开发前核心范围一致。
 
 2026-11-11 补充独立语义验证：实际安装 chainladder 0.8.24，在自生成数据上完成 72 个四模型 CLI 对照、348 项逐事故期比较，详见验证方法。参考仅用于验证共同数学行为，未复制其源码或夹具。
+
+## 0.1.5 发布复查（2026-12-15）
+
+以 `chainladder`、`loss triangle`、`bornhuetter`、`benktander`、`actuarial`、`IBNR`、`准备金`、`赔款`、`loss development`、`cape cod`、`chain_ladder`、`rolling_holdout`、`reserving`、`moonrunoff` 在 MoonCakes 分别检索（每组上限 100），交叉检查 GitHub MoonBit 仓库或代码、awesome-moonbit 和已有选题记录。GitHub 上 IBNR 的生成表或夹具字符串命中不构成准备金实现，检索也可能漏掉已知项目，不能以零命中断言没有同类项目。
+
+另在独立消费者中检查 `hua1104/moonactuary@0.1.1` 与 `xunyoyo/moonquant@0.1.0` 的源码、接口和测试：前者面向生命表和保单，后者以债券、期权及现金流为主；虽有精算或现金流概念交集，均未发现从非寿险赔款三角拟合到准备金支付拆分及历史截面回测的同类完整流程。本次仅补充有界复核，不替代最初的候选比较，也不保证全球唯一。

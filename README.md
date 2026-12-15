@@ -2,7 +2,7 @@
 
 MoonRunoff 用 MoonBit 实现累计已支付赔款三角、确定性准备金模型、未来支付分解和历史留出回测。准备金分析人员、暴露量数据工程师和模型复核人员可以复用同一组校验与数值 API，也可以通过 JSON 请求引擎集成到服务或命令行任务。代码采用 MIT 许可证。
 
-- 模块：`TWISTY2Ynb/moonrunoff@0.1.4`
+- 模块：`TWISTY2Ynb/moonrunoff@0.1.5`
 - [GitHub 源码](https://github.com/TWISTY2Ynb/moonrunoff)
 - [MoonCakes 中文说明及 API](https://mooncakes.io/docs/TWISTY2Ynb/moonrunoff)
 - [CI](https://github.com/TWISTY2Ynb/moonrunoff/actions/workflows/ci.yml)
@@ -20,7 +20,7 @@ MoonRunoff 用 MoonBit 实现累计已支付赔款三角、确定性准备金模
 
 ## 环境和安装
 
-需要 MoonBit **moonc 1.0.0-rc1 或更新版本**；本项目当前发布与 CI 固定使用 `moonc v1.0.0-rc1+3c0520448`、`moon 0.1.20261126`、`moonrun 0.1.20261126`。CI 下载官方同版本编译器及 core，并逐项断言这三个工具版本，避免 latest 漂移。运行 JavaScript 后端需要 Node.js 22；原生后端需要可用的 C 编译工具链。库只依赖随工具链提供的 `moonbitlang/core`。最低版本检查支持 RC 预发行版本，并在 Python 普通和 `-O` 模式下执行相同校验。
+需要 MoonBit **moonc 1.0.0-rc1 或更新版本**；本项目当前发布与 CI 固定使用 `moonc v1.0.0-rc2+ca74ebe6d`、`moon 0.1.20261207`、`moonrun 0.1.20261207`。CI 下载官方同版本编译器及 core，并逐项断言这三个工具版本，避免 latest 漂移。JavaScript 后端的 CI 使用 Node.js 22；原生后端需要可用的 C 编译工具链。库只依赖随工具链提供的 `moonbitlang/core`。最低版本检查支持 RC 预发行版本，并在 Python 普通和 `-O` 模式下执行相同校验。检查脚本从 `moon version --all --json` 读取实际选中的编译器路径和版本。若设置了 `MOON_TOOLCHAIN_ROOT`，还要求该路径与根目录内的编译器指向同一文件。`MOON_HOME` 可以只是依赖缓存。
 
 MoonCakes 服务端独立选择构建环境；本项目的 CI 固定版本不代表服务端也使用相同版本。服务端实际行为以该精确发布版本的公开构建日志为准，未输出工具版本时不作版本一致性声明。
 
@@ -28,14 +28,14 @@ MoonCakes 服务端独立选择构建环境；本项目的 CI 固定版本不代
 
 ```sh
 moon update
-moon add TWISTY2Ynb/moonrunoff@0.1.4
+moon add TWISTY2Ynb/moonrunoff@0.1.5
 ```
 
 在消费者包的 `moon.pkg` 中声明：
 
 ```moonbit
 import { "TWISTY2Ynb/moonrunoff" @runoff }
-options("is-main": true)
+pkgtype(kind: "executable")
 ```
 
 在 `main.mbt` 中写入以下最小可运行样例：
@@ -56,6 +56,10 @@ fn main raise {
 ```
 
 执行 `moon run .`。按事故期的最终赔款约为 `[180,216,252]`，未付准备金约为 `[0,36,112]`，总计约为 `148`。输出是 `moonrunoff/v1` JSON。Double 有舍入误差，不要使用十进制字符串完全相等作为验收条件。
+
+## 0.1.5 请求校验：整数不能靠舍入得到
+
+`recent`、`iterations`、`excluded` 的两个坐标和 `overrides` 的发展期索引按 JSON 数字的原始十进制值检查。例如 `10e-1` 等于整数 1，可以使用；`1.00000000000000001` 与 `1e-400` 即使转成 Double 后分别得到 1 和 0，也会被拒绝。赔款金额与因子仍按 Double 处理。
 
 ## 0.1.4 数值修复：零权重末期不再中断报告
 
@@ -116,12 +120,15 @@ CLI 非法请求返回非零状态，由 MoonBit 运行时报告错误。嵌入�
 
 ```sh
 python tools/check_toolchain.py
+python -m unittest discover -s tools -p 'test_*.py'
+python -O -m unittest discover -s tools -p 'test_*.py'
 moon info
 moon fmt --check
 moon check --deny-warn
 moon test --deny-warn
 moon build --deny-warn
 python tools/differential.py
+python tools/cashflow_differential.py --target wasm-gc
 moon test --deny-warn --enable-coverage
 moon coverage report -- -f summary
 ```

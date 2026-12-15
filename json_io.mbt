@@ -1,5 +1,8 @@
 ///|
-fn parse_json_bounded(text : String) -> Json raise RunoffError {
+fn parse_json_bounded(
+  text : String,
+  preserve_number_repr~ : Bool = false,
+) -> Json raise RunoffError {
   if text.length() > 1048576 {
     raise Parse("JSON input exceeds 1 Mi code units")
   }
@@ -28,7 +31,7 @@ fn parse_json_bounded(text : String) -> Json raise RunoffError {
       depth -= 1
     }
   }
-  @json.parse(text[:], reject_duplicate_keys=true) catch {
+  @json.parse(text[:], reject_duplicate_keys=true, preserve_number_repr~) catch {
     _ => raise Parse("invalid JSON syntax, duplicate key or nesting depth")
   }
 }

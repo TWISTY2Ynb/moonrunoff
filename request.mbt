@@ -1,11 +1,51 @@
 ///|
+// The JSON parser already validated the number grammar. Double alone would
+// accept e.g. 1.00000000000000001 as 1 and 1e-400 as 0. A nonzero decimal is
+// integral iff its exponent and trailing zeros cancel its fractional digits.
+fn integral_token(token : String) -> Bool {
+  let mut fraction = false
+  let mut scale = 0
+  let mut nonzero = false
+  let mut zeros = 0
+  let mut in_exponent = false
+  let mut negative = false
+  let mut exponent = 0
+  for ch in token {
+    match ch {
+      '.' => fraction = true
+      'e' | 'E' => in_exponent = true
+      '-' => negative = in_exponent
+      '+' => ()
+      _ =>
+        if in_exponent {
+          // A larger shift cannot change the decision. Avoid Int32 overflow.
+          if exponent <= token.length() {
+            exponent = exponent * 10 + (ch.to_int() - '0'.to_int())
+          }
+        } else {
+          if fraction {
+            scale += 1
+          }
+          if ch == '0' {
+            zeros += 1
+          } else {
+            nonzero = true
+            zeros = 0
+          }
+        }
+    }
+  }
+  !nonzero || zeros + (if negative { -exponent } else { exponent }) >= scale
+}
+
+///|
 fn integer_control(value : Json) -> Unit raise RunoffError {
   match value {
-    Number(n, ..) => {
+    Number(n, repr=Some(token)) => {
       if !finite(n) || n < 0.0 || n > 1000.0 {
         raise Parse("integer control outside 0..1000")
       }
-      if n.to_int().to_double() != n {
+      if n.to_int().to_double() != n || !integral_token(token) {
         raise Parse("integer controls cannot be fractional")
       }
     }
@@ -137,7 +177,7 @@ fn request_pattern(
 /// Pure request engine shared by the CLI, WASM hosts and services.
 /// Unknown fields and irrelevant model controls are errors, not silent fallbacks.
 pub fn execute_request(text : String) -> String raise RunoffError {
-  let fields = match parse_json_bounded(text) {
+  let fields = match parse_json_bounded(text, preserve_number_repr=true) {
     Object(fields) => fields
     _ => raise Parse("request must be an object")
   }
