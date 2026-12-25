@@ -12,40 +12,55 @@ pub(all) struct Payment {
 pub extend Payment with @debug.Debug::{to_repr}
 
 ///|
+// For the next factor f and the following CDF g the current and future
+// shares are (f-1) : f(g-1). Compute the smaller share directly so neither
+// a near-unit factor nor a tiny tail disappears in a subtraction.
+fn Pattern::allocate(
+  self : Pattern,
+  age : Int32,
+  budget : Double,
+) -> (Double, Double) raise RunoffError {
+  let f = self.factors[age - 1]
+  if f == 1.0 || budget == 0.0 {
+    return (0.0, budget)
+  }
+  if self.excess[age] == 0.0 {
+    return (budget, 0.0)
+  }
+  let now = f - 1.0
+  let later = f * self.excess[age]
+  let small = now.min(later)
+  let total = self.excess[age - 1]
+  let amount = if small < 1.0 && total > 1.0 {
+    // Multiplying first avoids an underflowing weight when the CDF is huge.
+    budget * small / total
+  } else {
+    budget * (small / total)
+  }
+  if !finite(amount) || amount <= 0.0 || amount > budget {
+    raise Numerical("payment outside representable remaining budget")
+  }
+  if now <= later {
+    (amount, budget - amount)
+  } else {
+    (budget - amount, amount)
+  }
+}
+
+///|
 /// Allocates each method's reserve by remaining pattern weights.
 /// Tail is a separate final period (age=order), not observed development.
 pub fn Estimate::payments(self : Estimate) -> Array[Payment] raise RunoffError {
   let out : Array[Payment] = []
   let p = self.pattern
   for row in self.origins {
-    let reported = 1.0 / p.cdf[row.age]
-    let remaining = 1.0 - reported
-    if remaining == 0.0 {
-      if row.reserve != 0.0 {
-        raise Numerical("nonzero reserve with fully reported pattern")
-      }
+    if p.excess[row.age] == 0.0 {
       continue
     }
     let mut unallocated = row.reserve
-    let mut previous = reported
     for age in (row.age + 1)..<p.order() {
-      let fraction = 1.0 / p.cdf[age]
-      // Conditional weights spend only the remaining budget. In particular,
-      // an exact zero-weight period must never absorb negative rounding drift.
-      let amount = if fraction == previous {
-        0.0
-      } else if fraction == 1.0 {
-        unallocated
-      } else {
-        checked(
-          unallocated * ((fraction - previous) / (1.0 - previous)),
-          "payment overflow",
-        )
-      }
-      if amount < 0.0 || amount > unallocated {
-        raise Numerical("payment outside remaining reserve")
-      }
-      unallocated = checked(unallocated - amount, "remaining reserve overflow")
+      let (amount, rest) = p.allocate(age, unallocated)
+      unallocated = rest
       out.push({
         origin: row.origin,
         age,
@@ -53,7 +68,6 @@ pub fn Estimate::payments(self : Estimate) -> Array[Payment] raise RunoffError {
         amount,
         is_tail: false,
       })
-      previous = fraction
     }
     if p.tail > 1.0 {
       out.push({

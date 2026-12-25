@@ -133,11 +133,11 @@ fn request_pattern(
   fields : Map[String, Json],
   triangle : Triangle,
   average : Average,
-) -> Pattern raise RunoffError {
+) -> RequestSelection raise RunoffError {
   let tail : Double = optional_field(fields, "tail", 1.0)
   match fields.get("factors") {
     Some(value) => {
-      for key in ["recent", "excluded", "overrides"] {
+      for key in ["average", "recent", "excluded", "overrides"] {
         if fields.contains(key) {
           raise Parse("explicit factors cannot combine with selection controls")
         }
@@ -147,7 +147,14 @@ fn request_pattern(
       }
       let p = Pattern::new(factors, tail~)
       compatible(triangle, p)
-      p
+      {
+        pattern: p,
+        explicit: true,
+        recent: 0,
+        excluded: [],
+        overrides: [],
+        stats: [],
+      }
     }
     None => {
       let recent : Int32 = optional_field(fields, "recent", 0)
@@ -168,7 +175,8 @@ fn request_pattern(
         excluded~,
         overrides~,
       )
-      Pattern::new(stats.map(fn(row) { row.factor }), tail~)
+      let pattern = Pattern::new(stats.map(fn(row) { row.factor }), tail~)
+      { pattern, explicit: false, recent, excluded, overrides, stats, }
     }
   }
 }
@@ -177,15 +185,15 @@ fn request_pattern(
 /// Pure request engine shared by the CLI, WASM hosts and services.
 /// Unknown fields and irrelevant model controls are errors, not silent fallbacks.
 pub fn execute_request(text : String) -> String raise RunoffError {
-  let fields = match parse_json_bounded(text, preserve_number_repr=true) {
+  let fields = match parse_json_bounded(text, request=true) {
     Object(fields) => fields
     _ => raise Parse("request must be an object")
   }
-  validate_integer_controls(fields)
   let action : String = optional_field(fields, "action", "reserve")
   let allowed = [
     "triangle", "incremental", "action", "average", "tail", "factors", "recent",
     "excluded", "overrides", "estimator", "prior", "exposure", "iterations", "shock",
+    "audit",
   ]
   for (key, _) in fields {
     if !allowed.contains(key) {
@@ -204,7 +212,7 @@ pub fn execute_request(text : String) -> String raise RunoffError {
     for
       key in [
         "factors", "tail", "recent", "excluded", "overrides", "estimator", "prior",
-        "exposure", "iterations", "shock",
+        "exposure", "iterations", "shock", "audit",
       ] {
       if fields.contains(key) {
         raise Parse(
@@ -227,13 +235,32 @@ pub fn execute_request(text : String) -> String raise RunoffError {
   if action != "stress" && fields.contains("shock") {
     raise Parse("shock is only valid for stress action")
   }
-  let pattern = request_pattern(fields, triangle, average)
+  let audit : Bool = optional_field(fields, "audit", false)
+  let selection = request_pattern(fields, triangle, average)
+  let pattern = selection.pattern
+  let trace = if audit {
+    Some(selection.trace(fields, incremental))
+  } else {
+    None
+  }
   if action == "diagnostics" {
-    return diagnostics_json(triangle, pattern)
+    return diagnostics_report(
+      triangle,
+      pattern,
+      if audit {
+        Some(selection)
+      } else {
+        None
+      },
+      trace,
+    )
   }
   if action == "stress" {
     let shock : Double = optional_field(fields, "shock", 0.01)
-    return stress_json(factor_sensitivity(triangle, pattern, shock~))
+    if trace is Some(info) {
+      info["shock"] = Json::Json(shock)
+    }
+    return stress_report(factor_sensitivity(triangle, pattern, shock~), trace)
   }
   let estimator : String = optional_field(fields, "estimator", "chain-ladder")
   if estimator != "benktander" && fields.contains("iterations") {
@@ -253,13 +280,22 @@ pub fn execute_request(text : String) -> String raise RunoffError {
       bornhuetter_ferguson(triangle, pattern, field(fields, "prior"))
     "benktander" => {
       let iterations : Int32 = optional_field(fields, "iterations", 2)
+      if trace is Some(info) {
+        info["iterations"] = Json::Json(iterations)
+      }
       benktander(triangle, pattern, field(fields, "prior"), iterations~)
     }
-    "cape-cod" =>
-      cape_cod(triangle, pattern, field(fields, "exposure")).estimate()
+    "cape-cod" => {
+      let cc = cape_cod(triangle, pattern, field(fields, "exposure"))
+      if trace is Some(info) {
+        info["rate"] = Json::Json(cc.rate())
+        info["adjusted_exposure"] = Json::Json(cc.adjusted_exposure())
+      }
+      cc.estimate()
+    }
     _ => raise Parse("unsupported estimator")
   }
-  estimate.to_json()
+  estimate.reserve_report(trace)
 }
 
 ///|

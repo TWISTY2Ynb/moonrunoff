@@ -114,9 +114,10 @@ pub fn Estimate::discounted_reserves(
     if horizon < 0 || horizon >= n {
       raise Numerical("payment horizon outside discount curve")
     }
-    let discounted = checked(
-      payment.amount * discounts[horizon],
-      "discounted payment overflow",
+    let discounted = checked_product(
+      payment.amount,
+      discounts[horizon],
+      "discounted payment",
     )
     out[payment.origin] = checked(
       out[payment.origin] + discounted,

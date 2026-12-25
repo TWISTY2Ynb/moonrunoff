@@ -83,11 +83,27 @@ pub fn backtest_score(
   if cells.is_empty() {
     raise Shape("cannot score an empty holdout")
   }
+  if cells.length() > 8001 {
+    raise Shape("too many holdout cells")
+  }
+  let seen : Map[Int32, Bool] = Map([])
   let mut bias = 0.0
   let mut absolute = 0.0
-  let mut square = 0.0
+  let squares : ScaledSquares = { scale: 0.0, sum: 0.0, }
   let mut observed = 0.0
   for c in cells {
+    if c.cutoff < 1 ||
+      c.cutoff > 126 ||
+      c.origin < 1 ||
+      c.origin > c.cutoff ||
+      c.age != c.cutoff + 1 - c.origin {
+      raise Shape("invalid holdout coordinate")
+    }
+    let key = c.cutoff * 128 + c.origin
+    if seen.contains(key) {
+      raise Shape("duplicate holdout coordinate")
+    }
+    seen[key] = true
     nonnegative(c.predicted, "holdout prediction must be finite nonnegative")
     nonnegative(c.observed, "holdout observed must be finite nonnegative")
     let err = checked(c.predicted - c.observed, "nonfinite holdout error")
@@ -96,11 +112,7 @@ pub fn backtest_score(
     }
     bias = checked(bias + err, "holdout bias overflow")
     absolute = checked(absolute + err.abs(), "holdout absolute error overflow")
-    square = checked(
-      square + checked(err * err, "holdout square overflow"),
-      "holdout squares overflow",
-    )
-    nonnegative(c.observed, "holdout observed must be nonnegative")
+    squares.add(err)
     observed = checked(observed + c.observed, "holdout observed total overflow")
   }
   let count = cells.length().to_double()
@@ -108,7 +120,7 @@ pub fn backtest_score(
     count: cells.length(),
     bias: bias / count,
     mean_absolute_error: absolute / count,
-    root_mean_square_error: (square / count).sqrt(),
+    root_mean_square_error: squares.rms(count),
     weighted_absolute_percentage_error: if observed == 0.0 {
       None
     } else {

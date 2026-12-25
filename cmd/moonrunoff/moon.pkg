@@ -1,5 +1,6 @@
 import {
   "TWISTY2Ynb/moonrunoff" @runoff,
+  "moonbitlang/core/debug",
   "moonbitlang/core/env",
 }
 

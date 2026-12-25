@@ -14,8 +14,8 @@ pub extend RunoffError with @debug.Debug::{to_repr}
 
 ///|
 /// An immutable-by-contract square cumulative paid-loss upper triangle.
-pub struct Triangle {
-  priv rows : Array[Array[Double]]
+struct Triangle {
+  rows : Array[Array[Double]]
 }
 
 ///|
@@ -29,6 +29,19 @@ fn checked(x : Double, context : String) -> Double raise RunoffError {
     raise Numerical(context)
   }
   x
+}
+
+///|
+fn checked_product(
+  x : Double,
+  y : Double,
+  label : String,
+) -> Double raise RunoffError {
+  let result = checked(x * y, label + " overflow")
+  if result == 0.0 && x != 0.0 && y != 0.0 {
+    raise Numerical(label + " underflow")
+  }
+  result
 }
 
 ///|

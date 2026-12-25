@@ -15,18 +15,30 @@ pub fn bornhuetter_ferguson(
   pattern : Pattern,
   prior : Array[Double],
 ) -> Estimate raise RunoffError {
+  prior_estimate(triangle, pattern, prior, "bornhuetter-ferguson")
+}
+
+///|
+fn prior_estimate(
+  triangle : Triangle,
+  pattern : Pattern,
+  prior : Array[Double],
+  estimator : String,
+) -> Estimate raise RunoffError {
   compatible(triangle, pattern)
   validate_prior(prior, triangle.order())
   let out : Array[Double] = []
   for i in 0..<triangle.order() {
     let age = triangle.order() - i - 1
-    let reserve = checked(
-      prior[i] * (1.0 - 1.0 / pattern.cdf[age]),
-      "BF reserve overflow",
+    let cdf = pattern.cdf[age]
+    let reserve = checked_product(
+      prior[i],
+      pattern.excess[age] / cdf,
+      "BF reserve",
     )
-    out.push(checked(triangle.rows[i][age] + reserve, "BF ultimate overflow"))
+    out.push(reserve)
   }
-  from_ultimates(triangle, pattern, out, "bornhuetter-ferguson")
+  from_reserves(triangle, pattern, out, estimator)
 }
 
 ///|
@@ -43,13 +55,13 @@ pub fn benktander(
   if iterations < 1 || iterations > 1000 {
     raise Value("Benktander iterations must be 1..1000")
   }
-  let mut current = prior.copy()
-  for _ in 0..<iterations {
+  let mut current = prior
+  for _ in 1..<iterations {
     current = bornhuetter_ferguson(triangle, pattern, current).origins.map(fn(
       r,
     ) {
       r.ultimate
     })
   }
-  from_ultimates(triangle, pattern, current, "benktander")
+  prior_estimate(triangle, pattern, current, "benktander")
 }

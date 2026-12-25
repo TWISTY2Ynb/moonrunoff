@@ -1,7 +1,7 @@
 ///|
 fn parse_json_bounded(
   text : String,
-  preserve_number_repr~ : Bool = false,
+  request~ : Bool = false,
 ) -> Json raise RunoffError {
   if text.length() > 1048576 {
     raise Parse("JSON input exceeds 1 Mi code units")
@@ -31,8 +31,42 @@ fn parse_json_bounded(
       depth -= 1
     }
   }
-  @json.parse(text[:], reject_duplicate_keys=true, preserve_number_repr~) catch {
+  let parsed = @json.parse(
+    text[:],
+    reject_duplicate_keys=true,
+    preserve_number_repr=true,
+  ) catch {
     _ => raise Parse("invalid JSON syntax, duplicate key or nesting depth")
+  }
+  if request && parsed is Object(fields) {
+    validate_integer_controls(fields)
+  }
+  reject_underflow(parsed)
+  parsed
+}
+
+///|
+// A signed zero is valid, but a nonzero decimal lost during conversion is not.
+fn reject_underflow(value : Json) -> Unit raise RunoffError {
+  match value {
+    Number(n, repr=Some(token)) if n == 0.0 =>
+      for c in token {
+        if c == 'e' || c == 'E' {
+          break
+        }
+        if c >= '1' && c <= '9' {
+          raise Parse("nonzero JSON number underflows Double")
+        }
+      }
+    Array(items) =>
+      for item in items {
+        reject_underflow(item)
+      }
+    Object(fields) =>
+      for (_, v) in fields {
+        reject_underflow(v)
+      }
+    _ => ()
   }
 }
 
@@ -105,6 +139,14 @@ pub fn Pattern::from_json(text : String) -> Pattern raise RunoffError {
 ///|
 /// Versioned result schema uses zero-based origins, ages and calendars.
 pub fn Estimate::to_json(self : Estimate) -> String raise RunoffError {
+  self.reserve_report(None)
+}
+
+///|
+fn Estimate::reserve_report(
+  self : Estimate,
+  trace : Map[String, Json]?,
+) -> String raise RunoffError {
   let rows : Array[Json] = []
   for row in self.origins {
     rows.push(
@@ -129,13 +171,16 @@ pub fn Estimate::to_json(self : Estimate) -> String raise RunoffError {
       }),
     )
   }
-  Json::object({
-    "schema": Json::Json("moonrunoff/v1"),
-    "estimator": Json::Json(self.estimator),
-    "origins": Json::Json(rows),
-    "payments": Json::Json(payments),
-    "total_latest": Json::Json(self.total_latest()),
-    "total_ultimate": Json::Json(self.total_ultimate()),
-    "total_reserve": Json::Json(self.total_reserve()),
-  }).stringify()
+  stringify_report(
+    {
+      "schema": Json::Json("moonrunoff/v1"),
+      "estimator": Json::Json(self.estimator),
+      "origins": Json::Json(rows),
+      "payments": Json::Json(payments),
+      "total_latest": Json::Json(self.total_latest()),
+      "total_ultimate": Json::Json(self.total_ultimate()),
+      "total_reserve": Json::Json(self.total_reserve()),
+    },
+    trace,
+  )
 }

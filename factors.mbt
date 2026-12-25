@@ -26,6 +26,15 @@ pub(all) struct FactorStat {
 pub extend FactorStat with @debug.Debug::{to_repr}
 
 ///|
+fn selection_start(n : Int32, age : Int32, recent : Int32) -> Int32 {
+  if recent > 0 && n - age - 1 > recent {
+    n - age - 1 - recent
+  } else {
+    0
+  }
+}
+
+///|
 fn estimate_pair_column(
   triangle : Triangle,
   age : Int32,
@@ -38,9 +47,24 @@ fn estimate_pair_column(
   let mut denominator = 0.0
   let mut pairs = 0
   let mut skipped_zero = 0
-  let mut start = 0
-  if recent > 0 && n - age - 1 > recent {
-    start = n - age - 1 - recent
+  let start = selection_start(n, age, recent)
+  // Preserve raw statistics in the usual range. For extreme columns divide
+  // both coordinates by one common scale BEFORE multiplying each pair.
+  let mut scale = 1.0
+  if average == Regression {
+    let mut largest = 0.0
+    let mut high = 0.0
+    for i in start..<(n - age - 1) {
+      let x = triangle.rows[i][age]
+      if x == 0.0 || excluded.contains((i, age)) {
+        continue
+      }
+      largest = largest.max(x)
+      high = high.max(triangle.rows[i][age + 1])
+    }
+    if largest > 0.0 && (largest < 1.0e-145 || high > 1.0e145) {
+      scale = largest
+    }
   }
   for i in start..<(n - age - 1) {
     if excluded.contains((i, age)) {
@@ -57,8 +81,8 @@ fn estimate_pair_column(
       Simple => (checked(y / x, "individual ratio overflow"), 1.0)
       Regression =>
         (
-          checked(x * y, "regression product overflow"),
-          checked(x * x, "regression square overflow"),
+          checked(x / scale * (y / scale), "regression product overflow"),
+          checked(x / scale * (x / scale), "regression square overflow"),
         )
     }
     numerator = checked(numerator + top, "factor numerator overflow")

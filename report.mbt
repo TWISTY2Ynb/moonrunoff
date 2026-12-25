@@ -3,30 +3,65 @@ pub fn diagnostics_json(
   triangle : Triangle,
   pattern : Pattern,
 ) -> String raise RunoffError {
-  let summary = fit_summary(triangle, pattern)
+  diagnostics_report(triangle, pattern, None, None)
+}
+
+///|
+fn diagnostics_report(
+  triangle : Triangle,
+  pattern : Pattern,
+  selection : RequestSelection?,
+  trace : Map[String, Json]?,
+) -> String raise RunoffError {
+  let observed = pair_diagnostics(triangle, pattern)
+  let summary = residual_summary(observed)
   let pairs : Array[Json] = []
-  for row in pair_diagnostics(triangle, pattern) {
-    pairs.push(
-      Json::object({
-        "origin": Json::Json(row.origin),
-        "age": Json::Json(row.age),
-        "base": Json::Json(row.base),
-        "observed": Json::Json(row.observed),
-        "expected": Json::Json(row.expected),
-        "residual": Json::Json(row.residual),
-        "ratio": Json::Json(row.ratio),
-      }),
-    )
+  let fitted : Array[PairDiagnostic] = []
+  for row in observed {
+    let pair : Map[String, Json] = {
+      "origin": Json::Json(row.origin),
+      "age": Json::Json(row.age),
+      "base": Json::Json(row.base),
+      "observed": Json::Json(row.observed),
+      "expected": Json::Json(row.expected),
+      "residual": Json::Json(row.residual),
+      "ratio": Json::Json(row.ratio),
+    }
+    if selection is Some(selected) {
+      let reason = selected.reason(row)
+      pair["selection_reason"] = Json::string(reason)
+      pair["used_for_fit"] = Json::Json(reason == "fitted")
+      if reason == "fitted" {
+        fitted.push(row)
+      }
+    }
+    pairs.push(Json::object(pair))
   }
-  Json::object({
-    "schema": Json::string("moonrunoff/diagnostics/v1"),
-    "pairs": Json::Json(pairs),
-    "count": Json::Json(summary.pairs),
-    "zero_bases": Json::Json(summary.zero_bases),
-    "mae": Json::Json(summary.mean_absolute_residual),
-    "rmse": Json::Json(summary.root_mean_square_residual),
-    "maximum_absolute_residual": Json::Json(summary.maximum_absolute_residual),
-  }).stringify()
+  if trace is Some(info) {
+    info["fit"] = if fitted.is_empty() {
+      Json::null()
+    } else {
+      let fit = residual_summary(fitted)
+      Json::object({
+        "count": Json::Json(fit.pairs),
+        "mae": Json::Json(fit.mean_absolute_residual),
+        "rmse": Json::Json(fit.root_mean_square_residual),
+      })
+    }
+  }
+  stringify_report(
+    {
+      "scope": Json::string("all_observed"),
+      "schema": Json::string("moonrunoff/diagnostics/v1"),
+      "pairs": Json::Json(pairs),
+      "count": Json::Json(summary.pairs),
+      "zero_bases": Json::Json(summary.zero_bases),
+      "mae": Json::Json(summary.mean_absolute_residual),
+      "rmse": Json::Json(summary.root_mean_square_residual),
+      "maximum_absolute_residual": Json::Json(summary.maximum_absolute_residual),
+    },
+    trace,
+  )
 }
 
 ///|
@@ -58,22 +93,27 @@ pub fn backtest_json(cells : Array[HoldoutCell]) -> String raise RunoffError {
 
 ///|
 pub fn stress_json(results : Array[StressResult]) -> String raise RunoffError {
+  stress_report(results, None)
+}
+
+///|
+fn stress_report(
+  results : Array[StressResult],
+  trace : Map[String, Json]?,
+) -> String raise RunoffError {
   if results.is_empty() || results.length() > 127 {
     raise Shape("stress report requires 1..127 scenarios")
   }
   let rows : Array[Json] = []
   for row in results {
-    nonnegative(row.base_reserve, "base reserve must be finite nonnegative")
-    nonnegative(
+    let expected = stress_result(
+      row.name,
+      row.base_reserve,
       row.stressed_reserve,
-      "stressed reserve must be finite nonnegative",
     )
-    let _ = checked(row.change, "stress change must be finite")
-    match row.relative_change {
-      Some(x) => {
-        let _ = checked(x, "relative change must be finite")
-      }
-      None => ()
+    if expected.change != row.change ||
+      expected.relative_change != row.relative_change {
+      raise Value("inconsistent stress change or relative change")
     }
     rows.push(
       Json::object({
@@ -85,10 +125,13 @@ pub fn stress_json(results : Array[StressResult]) -> String raise RunoffError {
       }),
     )
   }
-  Json::object({
-    "schema": Json::string("moonrunoff/stress/v1"),
-    "scenarios": Json::Json(rows),
-  }).stringify()
+  stringify_report(
+    {
+      "schema": Json::string("moonrunoff/stress/v1"),
+      "scenarios": Json::Json(rows),
+    },
+    trace,
+  )
 }
 
 ///|

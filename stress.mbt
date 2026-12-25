@@ -45,11 +45,24 @@ pub fn compare_stress(
   stressed : Pattern,
   name~ : String = "scenario",
 ) -> StressResult raise RunoffError {
+  stress_result(
+    name,
+    chain_ladder(triangle, base).total_reserve(),
+    chain_ladder(triangle, stressed).total_reserve(),
+  )
+}
+
+///|
+fn stress_result(
+  name : String,
+  base_reserve : Double,
+  stressed_reserve : Double,
+) -> StressResult raise RunoffError {
   if name.length() == 0 || name.length() > 128 {
     raise Value("scenario name requires 1..128 code units")
   }
-  let base_reserve = chain_ladder(triangle, base).total_reserve()
-  let stressed_reserve = chain_ladder(triangle, stressed).total_reserve()
+  nonnegative(base_reserve, "base reserve must be finite nonnegative")
+  nonnegative(stressed_reserve, "stressed reserve must be finite nonnegative")
   let change = checked(
     stressed_reserve - base_reserve,
     "stress difference overflow",
@@ -75,6 +88,9 @@ pub fn factor_sensitivity(
   shock~ : Double = 0.01,
 ) -> Array[StressResult] raise RunoffError {
   nonnegative(shock, "sensitivity shock must be finite nonnegative")
+  if shock > 0.0 && 1.0 + shock == 1.0 {
+    raise Numerical("positive shock rounded away")
+  }
   let out : Array[StressResult] = []
   for age in 0..<pattern.factors.length() {
     let multipliers = Array::make(pattern.factors.length(), 1.0)

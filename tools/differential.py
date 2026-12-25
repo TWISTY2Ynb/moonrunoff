@@ -1,7 +1,7 @@
 """Independent rational oracle; generated integer inputs, no upstream fixtures.
 Run from repository root with MoonBit on PATH. Uses standard library only.
 """
-import json, math, os, random, subprocess
+import json, math, random, subprocess
 from fractions import Fraction as Q
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,13 +65,19 @@ def main():
                 if estimator=='cape-cod': req['exposure']=exposure
                 got = execute(req)
                 want = expected(rows,cdfs,estimator,prior,exposure)
-                for origin, value in zip(got['origins'], want):
+                if len(got['origins']) != n:
+                    raise AssertionError('wrong origin count')
+                for i, (origin, value) in enumerate(zip(got['origins'], want)):
+                    if origin['origin'] != i or origin['age'] != n - i - 1:
+                        raise AssertionError('wrong origin coordinates')
                     relative = abs(origin['ultimate']-float(value))/(1+abs(float(value)))
                     maximum=max(maximum,relative)
-                    assert relative < 1e-10, (req,origin,value)
+                    if not relative < 1e-10:
+                        raise AssertionError((req, origin, value))
                     cells += 1
                 payment_total = sum(p['amount'] for p in got['payments'])
-                assert math.isclose(payment_total,got['total_reserve'],abs_tol=1e-8,rel_tol=1e-10)
+                if not math.isclose(payment_total, got['total_reserve'], abs_tol=1e-8, rel_tol=1e-10):
+                    raise AssertionError('payment total mismatch')
                 cases += 1
     print(json.dumps(dict(cases=cases,origin_comparisons=cells,max_relative_error=maximum,seed=20261109)))
 

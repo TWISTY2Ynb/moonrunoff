@@ -9,7 +9,11 @@ pub fn Triangle::from_incremental(
     let result : Array[Double] = []
     for x in row {
       nonnegative(x, "increments must be finite and nonnegative")
-      sum = checked(sum + x, "increment accumulation overflow")
+      let next = checked(sum + x, "increment accumulation overflow")
+      if x > 0.0 && next == sum {
+        raise Numerical("increment lost during accumulation")
+      }
+      sum = next
       result.push(sum)
     }
     cumulative.push(result)
@@ -55,7 +59,7 @@ pub fn Triangle::scale(
   for row in self.rows {
     let scaled : Array[Double] = []
     for x in row {
-      scaled.push(checked(x * factor, "triangle scale overflow"))
+      scaled.push(checked_product(x, factor, "triangle scale"))
     }
     rows.push(scaled)
   }

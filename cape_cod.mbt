@@ -1,8 +1,8 @@
 ///|
-pub struct CapeCodResult {
-  priv rate : Double
-  priv adjusted_exposure : Double
-  priv estimate : Estimate
+struct CapeCodResult {
+  rate : Double
+  adjusted_exposure : Double
+  estimate : Estimate
 }
 
 ///|
@@ -46,16 +46,13 @@ pub fn cape_cod(
     raise Numerical("adjusted exposure underflow")
   }
   let rate = checked(paid / adjusted_exposure, "Cape Cod rate overflow")
+  if paid > 0.0 && rate < 2.2250738585072014e-308 {
+    raise Numerical("Cape Cod rate underflow")
+  }
   let prior : Array[Double] = []
   for x in exposure {
-    prior.push(checked(x * rate, "Cape Cod prior overflow"))
+    prior.push(checked_product(x, rate, "Cape Cod prior"))
   }
-  let bf = bornhuetter_ferguson(triangle, pattern, prior)
-  let estimate = from_ultimates(
-    triangle,
-    pattern,
-    bf.origins.map(fn(r) { r.ultimate }),
-    "cape-cod",
-  )
+  let estimate = prior_estimate(triangle, pattern, prior, "cape-cod")
   { rate, adjusted_exposure, estimate, }
 }

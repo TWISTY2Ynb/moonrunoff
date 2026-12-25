@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "TWISTY2Ynb/moonrunoff"
 
 import {
@@ -76,16 +76,12 @@ pub(all) struct BacktestScore {
 }
 pub fn BacktestScore::to_repr(Self) -> @debug.Repr
 
-pub struct CapeCodResult {
-  // private fields
-}
+type CapeCodResult
 pub fn CapeCodResult::adjusted_exposure(Self) -> Double
 pub fn CapeCodResult::estimate(Self) -> Estimate
 pub fn CapeCodResult::rate(Self) -> Double
 
-pub struct Estimate {
-  // private fields
-}
+type Estimate
 pub fn Estimate::calendar_payments(Self) -> Array[Double] raise RunoffError
 pub fn Estimate::discounted_reserves(Self, Array[Double]) -> Array[Double] raise RunoffError
 pub fn Estimate::estimator(Self) -> String
@@ -154,9 +150,7 @@ pub(all) struct PairDiagnostic {
 }
 pub fn PairDiagnostic::to_repr(Self) -> @debug.Repr
 
-pub struct Pattern {
-  // private fields
-}
+type Pattern
 pub fn Pattern::cumulative_factors(Self) -> Array[Double]
 pub fn Pattern::factors(Self) -> Array[Double]
 pub fn Pattern::fit(Triangle, average? : Average, tail? : Double) -> Self raise RunoffError
@@ -200,9 +194,7 @@ pub(all) struct StressResult {
 }
 pub fn StressResult::to_repr(Self) -> @debug.Repr
 
-pub struct Triangle {
-  // private fields
-}
+type Triangle
 pub fn Triangle::at(Self, Int32, Int32) -> Double raise RunoffError
 pub fn Triangle::at_calendar(Self, Int32) -> Self raise RunoffError
 pub fn Triangle::calendar_totals(Self) -> Array[Double] raise RunoffError

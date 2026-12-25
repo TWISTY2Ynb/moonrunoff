@@ -27,7 +27,7 @@ def reference(request):
     factors = list(map(Q, request.get("factors", [])))
     if not factors:
         for age in range(n - 1):
-            pairs = [row for row in rows if len(row) > age + 1]
+            pairs = [row for row in rows if len(row) > age + 1 and row[age] > 0]
             factors.append(sum(Q(row[age + 1]) for row in pairs)
                            / sum(Q(row[age]) for row in pairs))
     cdf = [Q(request.get("tail", 1))]
@@ -68,6 +68,11 @@ def cases():
     rng = random.Random(SEED)
     sample = [[1, 1.001, 1.1011, 1.1011], [1, 1.001, 1.1011], [1, 1.001], [1]]
     bases = [{"triangle": sample}, {"triangle": sample, "factors": [1.001, 1.1, 1]}]
+    # One small nonzero payment or tail must not disappear into a larger one.
+    for factors, tail in (([1.0000000000000002, 1.1], 1),
+                          ([1.01, 1], 1.00000000001),
+                          ([1.1, 1.2], 1.0000000000000002)):
+        bases.append(dict(triangle=[[1, 1, 1], [1, 1], [1]], factors=factors, tail=tail))
     for scale in (1e-200, 1e-12, 1.0, 1e12, 1e200):
         for tail in (1, 1.0000000000000002, 1.1):
             for n in (2, 4, 8):
@@ -87,6 +92,11 @@ def cases():
                     [1.0000000000000002] * 127,
                     [1.0] * 127):
         bases.append(dict(triangle=[[1] * (128 - i) for i in range(128)], factors=factors))
+    for method in ("bornhuetter-ferguson", "benktander"):
+        req = dict(triangle=[[1, 2], [10**16]], estimator=method, prior=[0, 2])
+        if method == "benktander":
+            req["iterations"] = 1
+        yield req
     for base in bases:
         latest = [row[-1] for row in base["triangle"]]
         for method in ("chain-ladder", "bornhuetter-ferguson", "benktander", "cape-cod"):
@@ -118,19 +128,21 @@ def verify(request, got):
             require(amount == 0, "zero-weight payment received rounding drift")
         actual[key] = amount
         by_origin[i].append(amount)
-    # Fitted near-unit factors may round to exactly one in binary arithmetic.
-    # Missing all-zero schedules are valid, but material payments may not vanish.
+    # Compare to each payment, not the potentially much larger paid balance.
+    require(actual.keys() == expected.keys(), "missing payment")
     for key, want in expected.items():
-        actual.setdefault(key, 0.0)
-        i = key[0]
-        scale = max(abs(float(ultimate[i])), abs(request["triangle"][i][-1]), 1e-300)
-        require(abs(actual[key] - float(want)) <= 5e-11 * scale, (key, actual[key], float(want)))
+        require(math.isclose(actual[key], float(want), rel_tol=5e-11),
+                (key, actual[key], float(want)))
     for i, (row, want) in enumerate(zip(got["origins"], ultimate)):
         scale = max(abs(float(want)), abs(row["latest"]), 1e-300)
         require(row["origin"] == i and row["age"] == n - i - 1, "origin geometry")
         require(math.isfinite(row["ultimate"]) and row["reserve"] >= 0, "invalid ultimate/reserve")
         require(abs(row["ultimate"] - float(want)) <= 5e-11 * scale, "ultimate oracle mismatch")
-        reserve_scale = max(row["reserve"], 1e-300)
+        latest = Q(request["triangle"][i][-1])
+        require(row["latest"] == float(latest), "latest mismatch")
+        require(math.isclose(row["reserve"], float(want - latest), rel_tol=5e-11),
+                ("reserve oracle mismatch", i, row["reserve"], float(want - latest)))
+        reserve_scale = row["reserve"]
         require(abs(math.fsum(by_origin[i]) - row["reserve"]) <= 5e-13 * reserve_scale,
                 ("origin budget mismatch", i))
     reserve = math.fsum(row["reserve"] for row in got["origins"])

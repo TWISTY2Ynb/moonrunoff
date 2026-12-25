@@ -22,6 +22,17 @@ class CashflowOracleTests(unittest.TestCase):
         self.assertAlmostEqual(self.got["total_reserve"], 148)
         self.assertEqual(verify(self.request, self.got), 3)
 
+    def test_cancellation_cannot_hide_a_missing_reserve(self):
+        req = dict(triangle=[[1, 2], [10**16]], estimator="bornhuetter-ferguson", prior=[0, 2])
+        got = dict(schema="moonrunoff/v1", total_reserve=1, origins=[
+            dict(origin=0, age=1, latest=2, ultimate=2, reserve=0),
+            dict(origin=1, age=0, latest=10**16, ultimate=10**16, reserve=1)],
+            payments=[dict(origin=1, age=1, calendar=2, is_tail=False, amount=1)])
+        verify(req, got)
+        got["origins"][1]["reserve"] = got["payments"][0]["amount"] = got["total_reserve"] = 0
+        with self.assertRaises(AssertionError):
+            verify(req, got)
+
     def test_explicit_require_survives_optimization(self):
         with self.assertRaises(AssertionError):
             require(False, "must not be disabled")

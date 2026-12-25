@@ -15,19 +15,14 @@ pub fn Estimate::projected_cumulative(
     let row = triangle.rows[origin].copy()
     let reserve = self.origins[origin].reserve
     let age = self.origins[origin].age
-    let fraction = 1.0 / self.pattern.cdf[age]
-    let remaining = 1.0 - fraction
+    let mut remaining = reserve
+    let mut spent = 0.0
     for next in (age + 1)..<triangle.order() {
-      let amount = if remaining == 0.0 {
-        0.0
-      } else {
-        checked(
-          reserve * ((1.0 / self.pattern.cdf[next] - fraction) / remaining),
-          "projected cumulative overflow",
-        )
-      }
+      let (payment, rest) = self.pattern.allocate(next, remaining)
+      remaining = rest
+      spent = (spent + payment).min(reserve)
       row.push(
-        checked(self.origins[origin].latest + amount, "projected cell overflow"),
+        checked(self.origins[origin].latest + spent, "projected cell overflow"),
       )
     }
     if self.pattern.tail > 1.0 {
@@ -66,7 +61,7 @@ pub fn Triangle::combine(
 }
 
 ///|
-/// Restate all cumulative claims of an origin by a positive exposure/trend weight.
+/// Restate all cumulative claims of an origin by a nonnegative exposure/trend weight.
 /// Factors must be refitted explicitly after restatement.
 pub fn Triangle::restate(
   self : Triangle,
@@ -80,7 +75,7 @@ pub fn Triangle::restate(
     nonnegative(weights[i], "restatement weights must be finite nonnegative")
     let row : Array[Double] = []
     for value in self.rows[i] {
-      row.push(checked(value * weights[i], "restated claims overflow"))
+      row.push(checked_product(value, weights[i], "restated claims"))
     }
     rows.push(row)
   }

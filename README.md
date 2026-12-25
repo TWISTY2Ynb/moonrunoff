@@ -2,11 +2,13 @@
 
 MoonRunoff 用 MoonBit 实现累计已支付赔款三角、确定性准备金模型、未来支付分解和历史留出回测。准备金分析人员、暴露量数据工程师和模型复核人员可以复用同一组校验与数值 API，也可以通过 JSON 请求引擎集成到服务或命令行任务。代码采用 MIT 许可证。
 
-- 模块：`TWISTY2Ynb/moonrunoff@0.1.5`
+- 模块：`TWISTY2Ynb/moonrunoff@0.1.6`
 - [GitHub 源码](https://github.com/TWISTY2Ynb/moonrunoff)
 - [MoonCakes 中文说明及 API](https://mooncakes.io/docs/TWISTY2Ynb/moonrunoff)
 - [CI](https://github.com/TWISTY2Ynb/moonrunoff/actions/workflows/ci.yml)
 - [数值合同](docs/architecture.md)、[请求协议](docs/request.md)、[查重与参考边界](docs/competition/duplicate-check.md)、[验证方法](docs/verification.md)
+
+> 0.1.6 新增可选的 `audit` 输出，细分拟合样本与全量诊断，修正极小准备金和支付的舍入问题。CLI 拒绝多余参数；模型和先验必须写在请求 JSON 中。
 
 ## 已实现的完整范围
 
@@ -20,7 +22,7 @@ MoonRunoff 用 MoonBit 实现累计已支付赔款三角、确定性准备金模
 
 ## 环境和安装
 
-需要 MoonBit **moonc 1.0.0-rc1 或更新版本**；本项目当前发布与 CI 固定使用 `moonc v1.0.0-rc2+ca74ebe6d`、`moon 0.1.20261207`、`moonrun 0.1.20261207`。CI 下载官方同版本编译器及 core，并逐项断言这三个工具版本，避免 latest 漂移。JavaScript 后端的 CI 使用 Node.js 22；原生后端需要可用的 C 编译工具链。库只依赖随工具链提供的 `moonbitlang/core`。最低版本检查支持 RC 预发行版本，并在 Python 普通和 `-O` 模式下执行相同校验。检查脚本从 `moon version --all --json` 读取实际选中的编译器路径和版本。若设置了 `MOON_TOOLCHAIN_ROOT`，还要求该路径与根目录内的编译器指向同一文件。`MOON_HOME` 可以只是依赖缓存。
+需要 MoonBit **moonc 1.0.0-rc1 或更新版本**；本项目当前发布与 CI 固定使用 `moonc v1.0.0-rc3+59b6157b9`、`moon 0.1.20261218`、`moonrun 0.1.20261218`。CI 下载官方同版本编译器及 core，并逐项断言这三个工具版本，避免 latest 漂移。JavaScript 后端的 CI 使用 Node.js 22；原生后端需要可用的 C 编译工具链。库只依赖随工具链提供的 `moonbitlang/core`。最低版本检查支持 RC 预发行版本，并在 Python 普通和 `-O` 模式下执行相同校验。检查脚本从 `moon version --all --json` 读取实际选中的编译器路径和版本。若设置了 `MOON_TOOLCHAIN_ROOT`，还要求该路径与根目录内的编译器指向同一文件。`MOON_HOME` 可以只是依赖缓存。
 
 MoonCakes 服务端独立选择构建环境；本项目的 CI 固定版本不代表服务端也使用相同版本。服务端实际行为以该精确发布版本的公开构建日志为准，未输出工具版本时不作版本一致性声明。
 
@@ -28,7 +30,7 @@ MoonCakes 服务端独立选择构建环境；本项目的 CI 固定版本不代
 
 ```sh
 moon update
-moon add TWISTY2Ynb/moonrunoff@0.1.5
+moon add TWISTY2Ynb/moonrunoff@0.1.6
 ```
 
 在消费者包的 `moon.pkg` 中声明：
@@ -83,7 +85,7 @@ moon run examples/exposure
 moon run examples/review
 ```
 
-`claims` 从坐标 CSV 导入并估计 CL、对账、输出 JSON；`exposure` 在同一三角上分别运行 BF、Benktander 和 Cape Cod；`review` 使用因子窗口/手工覆盖和尾因子，输出残差、历史留出与压力报告。每个例子含结果断言，失败时进程返回非零。
+`claims` 从坐标 CSV 导入并估计 CL、对账、输出 JSON；`exposure` 在同一三角上分别运行 BF、Benktander 和 Cape Cod；`review` 使用因子窗口/手工覆盖和尾因子，输出残差、历史留出与压力报告。当前源码中，`review` 在相同尾因子 1.05 下分别断言全量、最近两对、再覆盖最后一期的准备金约为 535.7701、569.2414、392.6966。历史留出结果是按各时间截面独立重拟合的基线，不是对整套覆盖方案的回测。每个例子含结果断言，失败时进程返回非零。
 
 ## CLI 与服务接入
 
@@ -96,7 +98,17 @@ moon run cmd/moonrunoff -- --request '{"triangle":[[100,150,180],[120,190],[140]
 moon run cmd/moonrunoff -- --request '{"triangle":[[100,150,180],[120,180],[140]],"action":"stress","shock":0.02}'
 ```
 
-CLI 非法请求返回非零状态，由 MoonBit 运行时报告错误。嵌入服务时直接调用 `execute_request(text)` 接收 `RunoffError`，或调用 `execute_request_result(text)` 得到版本化错误 JSON；后者只返回字符串，不替宿主设置退出码。CLI 不读文件、不联网，不把请求写入磁盘；大批量或敏感数据推荐直接调用库，不通过命令行参数传递。
+CLI 只接受一组 `--request` 加一个 JSON 对象；模型参数必须写在 JSON 内。前置、后置或重复参数均报错。显式 `factors` 不能再与 `average` 同用。
+
+**复核排除项（0.1.6）**：
+
+```bash
+moon run cmd/moonrunoff -- --request '{"triangle":[[10,100,100],[10,20],[10]],"action":"diagnostics","excluded":[[0,0]],"audit":true}'
+```
+
+全量 `scope=all_observed` 仍包括被排除的配对，3 对残差为 80、0、0，MAE 约 26.67。`audit.fit` 仅统计实际拟合的 2 对，MAE 和 RMSE 均为 0。显式因子没有拟合样本时该项为 `null`，不能解释成拟合完美。审计模式会回显先验或暴露量，记录报告前请确认数据可披露。字段定义见[请求协议](docs/request.md)。
+
+0.1.6 的 CLI 对非法请求或参数报告错误并以状态 2 退出，不依赖未捕获异常。请先检查退出码，再解析成功时的 JSON。错误通过 `eprintln` 输出；固定 RC3 的 wasm-gc 后端会回落到标准输出，其他三个后端写入标准错误流。嵌入服务时直接调用 `execute_request(text)` 接收 `RunoffError`，或调用 `execute_request_result(text)` 得到版本化错误 JSON；后者只返回字符串，不替宿主设置退出码。CLI 不读文件、不联网，不把请求写入磁盘；大批量或敏感数据推荐直接调用库，不通过命令行参数传递。
 
 ## 因子选择和先验模型
 
@@ -110,7 +122,7 @@ CLI 非法请求返回非零状态，由 MoonBit 运行时报告错误。嵌入�
 
 - 阶数 2–128；第 i 行恰有 n−i 个单元格；只接受有限、非负、同行不下降的累计已付赔款。增量模式也要求每个增量非负。不接受内部缺失、负追偿和不规则三角。
 - `Triangle` 和 `Pattern` 复制构造输入及导出数组。单位由调用者统一，Double 不用于精确货币记账。
-- x=0 的发展配对跳过并披露；没有正基数配对时拒绝估计，需要显式因子覆盖。溢出、零分母和非法选择会返回分类错误，不输出看似有效的 Infinity/NaN。
+- x=0 的发展配对跳过并披露；没有正基数配对时拒绝估计，需要显式因子覆盖。回归遇极端尺度时分子和分母使用同一归一化口径，详见数值合同。溢出、零分母和非法选择会返回分类错误，不输出看似有效的 Infinity/NaN。
 - JSON/CSV 最多 1 Mi 个 UTF-16 代码单元；JSON 深度最多 16、拒绝重复键；CSV 最多 8256 个单元格，要求 `origin,age,value` 表头，不支持引号、注释和额外列。
 - 错误分类为 Shape、Value、Selection、Numerical、Parse。错误文本用于诊断，不作为稳定机器协议。
 - 回测仅预测下一条已知对角线中已存在事故期的单元格，最早事故期缺乏下一期因子、新事故期没有历史基数，均不纳入。每个截面重新拟合；未来观测不会参与拟合。

@@ -1,9 +1,10 @@
 ///|
 /// Immutable selected age-to-age factors and one final tail multiplier.
-pub struct Pattern {
-  priv factors : Array[Double]
-  priv tail : Double
-  priv cdf : Array[Double]
+struct Pattern {
+  factors : Array[Double]
+  tail : Double
+  cdf : Array[Double]
+  excess : Array[Double]
 }
 
 ///|
@@ -19,6 +20,7 @@ pub fn Pattern::new(
     raise Value("tail must be at least one")
   }
   let cdf = Array::make(factors.length() + 1, tail)
+  let excess = Array::make(factors.length() + 1, tail - 1.0)
   let mut age = factors.length() - 1
   while age >= 0 {
     nonnegative(factors[age], "factor must be finite")
@@ -29,9 +31,15 @@ pub fn Pattern::new(
       cdf[age + 1] * factors[age],
       "cumulative factor overflow",
     )
+    // Compute CDF - 1 without cancelling small developments near unity.
+    excess[age] = if cdf[age] < 2.0 {
+      factors[age] - 1.0 + factors[age] * excess[age + 1]
+    } else {
+      cdf[age] - 1.0
+    }
     age = age - 1
   }
-  { factors: factors.copy(), tail, cdf, }
+  { factors: factors.copy(), tail, cdf, excess, }
 }
 
 ///|

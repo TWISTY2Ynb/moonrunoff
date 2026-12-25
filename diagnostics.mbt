@@ -66,10 +66,41 @@ pub fn fit_summary(
   triangle : Triangle,
   pattern : Pattern,
 ) -> FitSummary raise RunoffError {
-  let pairs = pair_diagnostics(triangle, pattern)
+  residual_summary(pair_diagnostics(triangle, pattern))
+}
+
+///|
+// Accumulate sum((x / max_abs)^2) without squaring the original magnitudes.
+priv struct ScaledSquares {
+  mut scale : Double
+  mut sum : Double
+}
+
+///|
+fn ScaledSquares::add(self : ScaledSquares, value : Double) -> Unit {
+  let x = value.abs()
+  if x > self.scale {
+    let r = self.scale / x
+    self.sum = 1.0 + self.sum * r * r
+    self.scale = x
+  } else if x > 0.0 {
+    let r = x / self.scale
+    self.sum += r * r
+  }
+}
+
+///|
+fn ScaledSquares::rms(self : ScaledSquares, count : Double) -> Double {
+  self.scale * (self.sum / count).sqrt()
+}
+
+///|
+fn residual_summary(
+  pairs : Array[PairDiagnostic],
+) -> FitSummary raise RunoffError {
   let mut zero_bases = 0
   let mut absolute = 0.0
-  let mut square = 0.0
+  let squares : ScaledSquares = { scale: 0.0, sum: 0.0, }
   let mut maximum = 0.0
   for row in pairs {
     if row.base == 0.0 {
@@ -77,10 +108,7 @@ pub fn fit_summary(
     }
     let a = row.residual.abs()
     absolute = checked(absolute + a, "absolute residual sum overflow")
-    square = checked(
-      square + checked(a * a, "squared residual overflow"),
-      "residual square sum overflow",
-    )
+    squares.add(a)
     if a > maximum {
       maximum = a
     }
@@ -90,7 +118,7 @@ pub fn fit_summary(
     pairs: pairs.length(),
     zero_bases,
     mean_absolute_residual: absolute / count,
-    root_mean_square_residual: (square / count).sqrt(),
+    root_mean_square_residual: squares.rms(count),
     maximum_absolute_residual: maximum,
   }
 }
