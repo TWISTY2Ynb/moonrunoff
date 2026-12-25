@@ -103,18 +103,23 @@ pub fn Triangle::to_json(
 
 ///|
 pub fn Pattern::to_json(self : Pattern) -> String {
-  Json::object({
+  let fields : Map[String, Json] = {
     "factors": Json::Json(self.factors),
     "tail": Json::Json(self.tail),
-  }).stringify()
+  }
+  if self.growth != self.factors.map(fn(f) { f - 1.0 }) {
+    fields["factor_excess"] = Json::Json(self.growth)
+  }
+  Json::object(fields).stringify()
 }
 
 ///|
 pub fn Pattern::from_json(text : String) -> Pattern raise RunoffError {
   match parse_json_bounded(text) {
     Object(fields) => {
-      if fields.length() != 2 {
-        raise Parse("pattern requires exactly factors and tail")
+      if fields.length() !=
+        (if fields.contains("factor_excess") { 3 } else { 2 }) {
+        raise Parse("pattern requires factors, tail and optional factor_excess")
       }
       let factors : Array[Double] = match fields.get("factors") {
         Some(v) =>
@@ -130,7 +135,15 @@ pub fn Pattern::from_json(text : String) -> Pattern raise RunoffError {
           }
         None => raise Parse("missing tail")
       }
-      Pattern::new(factors, tail~)
+      match fields.get("factor_excess") {
+        None => Pattern::new(factors, tail~)
+        Some(v) => {
+          let growth : Array[Double] = @json.from_json(v) catch {
+            _ => raise Parse("factor_excess must be a number array")
+          }
+          make_pattern(factors, growth, tail)
+        }
+      }
     }
     _ => raise Parse("pattern must be a JSON object")
   }

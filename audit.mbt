@@ -47,6 +47,7 @@ fn RequestSelection::trace(
   }
   if !self.explicit {
     let average : String = optional_field(fields, "average", "volume")
+    info["factor_excess"] = Json::Json(self.pattern.growth)
     info["average"] = Json::string(average)
     info["recent"] = Json::Json(self.recent)
     info["excluded"] = Json::Json(self.excluded)

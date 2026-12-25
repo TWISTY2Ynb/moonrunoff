@@ -7,6 +7,18 @@ pub fn selected_factors(
   excluded~ : Array[(Int32, Int32)] = [],
   overrides~ : Array[(Int32, Double)] = [],
 ) -> Array[FactorStat] raise RunoffError {
+  select_growth(triangle, average~, recent~, excluded~, overrides~).0
+}
+
+///|
+fn select_growth(
+  triangle : Triangle,
+  average~ : Average = Volume,
+  recent~ : Int32 = 0,
+  excluded~ : Array[(Int32, Int32)] = [],
+  overrides~ : Array[(Int32, Double)] = [],
+) -> (Array[FactorStat], Array[Double]) raise RunoffError {
+  let growth : Array[Double] = []
   let n = triangle.order()
   if recent < 0 || recent > n {
     raise Selection("recent window outside 0..order")
@@ -46,7 +58,8 @@ pub fn selected_factors(
       }
     }
     match manual {
-      Some(factor) =>
+      Some(factor) => {
+        growth.push(factor - 1.0)
         out.push({
           age,
           factor,
@@ -55,9 +68,15 @@ pub fn selected_factors(
           numerator: 0.0,
           denominator: 0.0,
         })
-      None =>
-        out.push(estimate_pair_column(triangle, age, average, excluded, recent))
+      }
+      None => {
+        let (stat, delta) = estimate_pair_column(
+          triangle, age, average, excluded, recent,
+        )
+        out.push(stat)
+        growth.push(delta)
+      }
     }
   }
-  out
+  (out, growth)
 }

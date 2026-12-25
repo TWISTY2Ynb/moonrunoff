@@ -24,13 +24,13 @@ pub fn holdout(
     raise Shape("holdout cutoff must be 1..order-2")
   }
   let historical = triangle.at_calendar(cutoff)
-  let fitted = development_factors(historical, average~)
+  let (fitted, growth) = select_growth(historical, average~)
   let out : Array[HoldoutCell] = []
   for origin in 1..<=cutoff {
     let age = cutoff - origin + 1
     let base = historical.rows[origin][age - 1]
     let predicted = checked(
-      base * fitted[age - 1].factor,
+      predict_pair(base, fitted[age - 1].factor, growth[age - 1]),
       "holdout prediction overflow",
     )
     let observed = triangle.rows[origin][age]
@@ -87,7 +87,7 @@ pub fn backtest_score(
     raise Shape("too many holdout cells")
   }
   let seen : Map[Int32, Bool] = Map([])
-  let mut bias = 0.0
+  let bias : SignedSum = { sum: 0.0, correction: 0.0, }
   let mut absolute = 0.0
   let squares : ScaledSquares = { scale: 0.0, sum: 0.0, }
   let mut observed = 0.0
@@ -110,7 +110,7 @@ pub fn backtest_score(
     if c.error != err {
       raise Value("holdout error differs from prediction minus observation")
     }
-    bias = checked(bias + err, "holdout bias overflow")
+    bias.add(err)
     absolute = checked(absolute + err.abs(), "holdout absolute error overflow")
     squares.add(err)
     observed = checked(observed + c.observed, "holdout observed total overflow")
@@ -118,7 +118,7 @@ pub fn backtest_score(
   let count = cells.length().to_double()
   {
     count: cells.length(),
-    bias: bias / count,
+    bias: bias.value() / count,
     mean_absolute_error: absolute / count,
     root_mean_square_error: squares.rms(count),
     weighted_absolute_percentage_error: if observed == 0.0 {
@@ -127,4 +127,28 @@ pub fn backtest_score(
       Some(checked(absolute / observed, "WAPE overflow"))
     },
   }
+}
+
+///|
+// Neumaier compensation retains a small term between opposite large values.
+priv struct SignedSum {
+  mut sum : Double
+  mut correction : Double
+}
+
+///|
+fn SignedSum::add(self : SignedSum, x : Double) -> Unit raise RunoffError {
+  let total = checked(self.sum + x, "signed sum overflow")
+  let lost = if self.sum.abs() >= x.abs() {
+    self.sum - total + x
+  } else {
+    x - total + self.sum
+  }
+  self.correction += lost
+  self.sum = total
+}
+
+///|
+fn SignedSum::value(self : SignedSum) -> Double raise RunoffError {
+  checked(self.sum + self.correction, "corrected sum overflow")
 }

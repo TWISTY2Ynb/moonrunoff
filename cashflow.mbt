@@ -21,13 +21,13 @@ fn Pattern::allocate(
   budget : Double,
 ) -> (Double, Double) raise RunoffError {
   let f = self.factors[age - 1]
-  if f == 1.0 || budget == 0.0 {
+  let now = self.growth[age - 1]
+  if now == 0.0 || budget == 0.0 {
     return (0.0, budget)
   }
   if self.excess[age] == 0.0 {
     return (budget, 0.0)
   }
-  let now = f - 1.0
   let later = f * self.excess[age]
   let small = now.min(later)
   let total = self.excess[age - 1]

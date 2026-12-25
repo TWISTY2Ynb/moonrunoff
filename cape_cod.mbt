@@ -42,10 +42,26 @@ pub fn cape_cod(
       "adjusted exposure overflow",
     )
   }
+  // In the subnormal range even a material share can round to zero. Move
+  // the numerator and every exposure together by an exact power of two.
+  let scale = if adjusted_exposure < 1.0e-280 {
+    1.3407807929942597e154
+  } else {
+    1.0
+  }
+  if scale > 1.0 {
+    adjusted_exposure = 0.0
+    for i in 0..<triangle.order() {
+      let age = triangle.order() - i - 1
+      adjusted_exposure += exposure[i] * scale / pattern.cdf[age]
+    }
+  }
+  let denominator = adjusted_exposure
+  adjusted_exposure = denominator / scale
   if adjusted_exposure <= 0.0 {
     raise Numerical("adjusted exposure underflow")
   }
-  let rate = checked(paid / adjusted_exposure, "Cape Cod rate overflow")
+  let rate = checked(paid * scale / denominator, "Cape Cod rate overflow")
   if paid > 0.0 && rate < 2.2250738585072014e-308 {
     raise Numerical("Cape Cod rate underflow")
   }

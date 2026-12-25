@@ -110,9 +110,9 @@ fn stress_report(
       row.name,
       row.base_reserve,
       row.stressed_reserve,
+      row.change,
     )
-    if expected.change != row.change ||
-      expected.relative_change != row.relative_change {
+    if expected.relative_change != row.relative_change {
       raise Value("inconsistent stress change or relative change")
     }
     rows.push(

@@ -2,13 +2,13 @@
 
 MoonRunoff 用 MoonBit 实现累计已支付赔款三角、确定性准备金模型、未来支付分解和历史留出回测。准备金分析人员、暴露量数据工程师和模型复核人员可以复用同一组校验与数值 API，也可以通过 JSON 请求引擎集成到服务或命令行任务。代码采用 MIT 许可证。
 
-- 模块：`TWISTY2Ynb/moonrunoff@0.1.6`
+- 模块：`TWISTY2Ynb/moonrunoff@0.1.7`
 - [GitHub 源码](https://github.com/TWISTY2Ynb/moonrunoff)
 - [MoonCakes 中文说明及 API](https://mooncakes.io/docs/TWISTY2Ynb/moonrunoff)
 - [CI](https://github.com/TWISTY2Ynb/moonrunoff/actions/workflows/ci.yml)
 - [数值合同](docs/architecture.md)、[请求协议](docs/request.md)、[查重与参考边界](docs/competition/duplicate-check.md)、[验证方法](docs/verification.md)
 
-> 0.1.6 新增可选的 `audit` 输出，细分拟合样本与全量诊断，修正极小准备金和支付的舍入问题。CLI 拒绝多余参数；模型和先验必须写在请求 JSON 中。
+> 0.1.7 修正了接近 1 的拟合因子、量级悬殊的回归配对、微小压力差额、回测偏差和极小暴露量的计算。使用 `audit:true` 可查看自动选择的 `factor_excess`。CLI 拒绝多余参数；模型和先验必须写在请求 JSON 中。
 
 ## 已实现的完整范围
 
@@ -30,7 +30,7 @@ MoonCakes 服务端独立选择构建环境；本项目的 CI 固定版本不代
 
 ```sh
 moon update
-moon add TWISTY2Ynb/moonrunoff@0.1.6
+moon add TWISTY2Ynb/moonrunoff@0.1.7
 ```
 
 在消费者包的 `moon.pkg` 中声明：
@@ -108,11 +108,13 @@ moon run cmd/moonrunoff -- --request '{"triangle":[[10,100,100],[10,20],[10]],"a
 
 全量 `scope=all_observed` 仍包括被排除的配对，3 对残差为 80、0、0，MAE 约 26.67。`audit.fit` 仅统计实际拟合的 2 对，MAE 和 RMSE 均为 0。显式因子没有拟合样本时该项为 `null`，不能解释成拟合完美。审计模式会回显先验或暴露量，记录报告前请确认数据可披露。字段定义见[请求协议](docs/request.md)。
 
-0.1.6 的 CLI 对非法请求或参数报告错误并以状态 2 退出，不依赖未捕获异常。请先检查退出码，再解析成功时的 JSON。错误通过 `eprintln` 输出；固定 RC3 的 wasm-gc 后端会回落到标准输出，其他三个后端写入标准错误流。嵌入服务时直接调用 `execute_request(text)` 接收 `RunoffError`，或调用 `execute_request_result(text)` 得到版本化错误 JSON；后者只返回字符串，不替宿主设置退出码。CLI 不读文件、不联网，不把请求写入磁盘；大批量或敏感数据推荐直接调用库，不通过命令行参数传递。
+从 0.1.6 起，CLI 对非法请求或参数报告错误并以状态 2 退出，不依赖未捕获异常。请先检查退出码，再解析成功时的 JSON。错误通过 `eprintln` 输出；固定 RC3 的 wasm-gc 后端会回落到标准输出，其他三个后端写入标准错误流。嵌入服务时直接调用 `execute_request(text)` 接收 `RunoffError`，或调用 `execute_request_result(text)` 得到版本化错误 JSON；后者只返回字符串，不替宿主设置退出码。CLI 不读文件、不联网，不把请求写入磁盘；大批量或敏感数据推荐直接调用库，不通过命令行参数传递。
 
 ## 因子选择和先验模型
 
 `selected_factors(t, average=Volume, recent=2, excluded=[(1,0)], overrides=[(2,1.1)])` 返回逐发展期的 factor、样本数、零基数计数和分子/分母；坐标均从 0 开始。`recent=0` 使用全部配对；最近窗口按原始事故期选择，随后应用排除，不回填更早配对。手工覆盖对应统计样本数为 0，明确表示没有拟合。
+
+拟合时请直接使用 `Pattern::fit` 或请求的选择控制。接近 1 的拟合因子可能显示为 1，但增长量仍为正。保存模式时请用 `Pattern::to_json` / `Pattern::from_json`，不要只复制显示因子重新构造；手填的因子 1 始终表示无增长。
 
 `Pattern::new(factors, tail=1.05)` 构造固定模式。CDF 包含尾因子一次。`bornhuetter_ferguson(t,p,prior)` 的 prior 是预期最终赔款，不是保费；`benktander(...,iterations=2)` 从 prior 出发执行两次 BF，次数为 1–1000；`cape_cod(t,p,exposure)` 要求每个暴露量严格为正，返回拟合赔付率和估计。
 

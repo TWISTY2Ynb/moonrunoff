@@ -26,7 +26,7 @@ pub fn pair_diagnostics(
       let base = triangle.rows[origin][age]
       let observed = triangle.rows[origin][age + 1]
       let expected = checked(
-        base * pattern.factors[age],
+        predict_pair(base, pattern.factors[age], pattern.growth[age]),
         "diagnostic expected overflow",
       )
       let ratio = if base == 0.0 {
