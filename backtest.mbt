@@ -24,7 +24,7 @@ pub fn holdout(
     raise Shape("holdout cutoff must be 1..order-2")
   }
   let historical = triangle.at_calendar(cutoff)
-  let (fitted, growth) = select_growth(historical, average~)
+  let (fitted, growth, _) = select_growth(historical, average~)
   let out : Array[HoldoutCell] = []
   for origin in 1..<=cutoff {
     let age = cutoff - origin + 1
@@ -87,7 +87,8 @@ pub fn backtest_score(
     raise Shape("too many holdout cells")
   }
   let seen : Map[Int32, Bool] = Map([])
-  let bias : SignedSum = { sum: 0.0, correction: 0.0, }
+  // Opposing residuals can cancel at several scales, in any order.
+  let mut bias = 0N
   let mut absolute = 0.0
   let squares : ScaledSquares = { scale: 0.0, sum: 0.0, }
   let mut observed = 0.0
@@ -110,7 +111,7 @@ pub fn backtest_score(
     if c.error != err {
       raise Value("holdout error differs from prediction minus observation")
     }
-    bias.add(err)
+    bias += binary_units(err)
     absolute = checked(absolute + err.abs(), "holdout absolute error overflow")
     squares.add(err)
     observed = checked(observed + c.observed, "holdout observed total overflow")
@@ -118,13 +119,13 @@ pub fn backtest_score(
   let count = cells.length().to_double()
   {
     count: cells.length(),
-    bias: bias.value() / count,
-    mean_absolute_error: absolute / count,
+    bias: checked_ratio(rounded_units(bias, 1074), count, "bias"),
+    mean_absolute_error: checked_ratio(absolute, count, "mean absolute error"),
     root_mean_square_error: squares.rms(count),
     weighted_absolute_percentage_error: if observed == 0.0 {
       None
     } else {
-      Some(checked(absolute / observed, "WAPE overflow"))
+      Some(checked_ratio(absolute, observed, "WAPE"))
     },
   }
 }

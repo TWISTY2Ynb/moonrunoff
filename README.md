@@ -2,13 +2,13 @@
 
 MoonRunoff 用 MoonBit 实现累计已支付赔款三角、确定性准备金模型、未来支付分解和历史留出回测。准备金分析人员、暴露量数据工程师和模型复核人员可以复用同一组校验与数值 API，也可以通过 JSON 请求引擎集成到服务或命令行任务。代码采用 MIT 许可证。
 
-- 模块：`TWISTY2Ynb/moonrunoff@0.1.7`
+- 模块：`TWISTY2Ynb/moonrunoff@0.1.8`
 - [GitHub 源码](https://github.com/TWISTY2Ynb/moonrunoff)
 - [MoonCakes 中文说明及 API](https://mooncakes.io/docs/TWISTY2Ynb/moonrunoff)
 - [CI](https://github.com/TWISTY2Ynb/moonrunoff/actions/workflows/ci.yml)
 - [数值合同](docs/architecture.md)、[请求协议](docs/request.md)、[查重与参考边界](docs/competition/duplicate-check.md)、[验证方法](docs/verification.md)
 
-> 0.1.7 修正了接近 1 的拟合因子、量级悬殊的回归配对、微小压力差额、回测偏差和极小暴露量的计算。使用 `audit:true` 可查看自动选择的 `factor_excess`。CLI 拒绝多余参数；模型和先验必须写在请求 JSON 中。
+> 0.1.8 修复了多项抵消时的情景差额和回测偏差、接近 1 的压力因子、微小支付及极端折现的精度问题。正的发展增量在缩放、重述或组合后完全消失时会报错（主动置零权重除外）。使用 `audit:true` 可查看自动选择的 `factor_excess`。CLI 拒绝多余参数；模型和先验必须写在请求 JSON 中。
 
 ## 已实现的完整范围
 
@@ -30,7 +30,7 @@ MoonCakes 服务端独立选择构建环境；本项目的 CI 固定版本不代
 
 ```sh
 moon update
-moon add TWISTY2Ynb/moonrunoff@0.1.7
+moon add TWISTY2Ynb/moonrunoff@0.1.8
 ```
 
 在消费者包的 `moon.pkg` 中声明：

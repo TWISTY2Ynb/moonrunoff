@@ -8,7 +8,10 @@ pub fn Triangle::from_csv(
   if text.length() > 1048576 {
     raise Parse("CSV input exceeds 1 Mi code units")
   }
-  let lines = text.split("\n").to_array()
+  let lines = text.split("\n").take(8259).to_array()
+  if lines.length() > 8258 {
+    raise Parse("CSV cell limit exceeded")
+  }
   if lines.is_empty() || lines[0].trim().to_owned() != "origin,age,value" {
     raise Parse("CSV header must be origin,age,value")
   }
@@ -25,7 +28,7 @@ pub fn Triangle::from_csv(
     if cells.length() >= 8256 {
       raise Parse("CSV cell limit exceeded")
     }
-    let columns = line.split(",").to_array()
+    let columns = line.split(",").take(4).to_array()
     if columns.length() != 3 {
       raise Parse("CSV needs exactly three columns")
     }

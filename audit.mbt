@@ -5,6 +5,7 @@ priv struct RequestSelection {
   pattern : Pattern
   explicit : Bool
   recent : Int32
+  omit : Map[(Int32, Int32), Bool]
   excluded : Array[(Int32, Int32)]
   overrides : Array[(Int32, Double)]
   stats : Array[FactorStat]
@@ -24,7 +25,7 @@ fn RequestSelection::reason(
   if row.origin < selection_start(self.pattern.order(), row.age, self.recent) {
     return "outside_window"
   }
-  if self.excluded.contains((row.origin, row.age)) {
+  if self.omit.contains((row.origin, row.age)) {
     return "excluded"
   }
   if row.base == 0.0 {

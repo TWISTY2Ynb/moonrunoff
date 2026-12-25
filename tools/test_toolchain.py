@@ -25,7 +25,7 @@ class ToolchainTests(unittest.TestCase):
                 validate_version(version)
 
     def test_unsupported_and_malformed_versions(self):
-        for version in ["v0.10.22+124d61d05", "v0.99.99", "v1.0.0-alpha9", "v1.0.0-beta99", "v1.0.0-rc0", "v1.0.0-rc", "v1.0.0-rc01", "v1.0.0-preview1", "v1.0.0bad", "v01.0.0", "", "unknown", "invalid v1.0.0", "v1.0.0+"]:
+        for version in ["v0.10.22+124d61d05", "v0.99.99", "v1.0.0-alpha9", "v1.0.0-beta99", "v1.0.0-rc0", "v1.0.0-rc", "v1.0.0-rc01", "v1.0.0-preview1", "v1.0.0bad", "v01.0.0", "", "unknown", "invalid v1.0.0", "v1.0.0+", "v1\u0661.0.0"]:
             with self.subTest(version=version), self.assertRaises(ValueError):
                 validate_version(version)
 

@@ -13,6 +13,7 @@ class CashflowOracleTests(unittest.TestCase):
                  "ultimate": float(u), "reserve": float(u) - self.request["triangle"][i][-1]}
                 for i, u in enumerate(ultimate)]
         self.got = {"schema": "moonrunoff/v1", "origins": rows,
+                    "estimator": "chain-ladder", "total_latest": 500, "total_ultimate": 648,
                     "total_reserve": sum(row["reserve"] for row in rows),
                     "payments": [{"origin": i, "age": age, "calendar": i + age,
                                   "is_tail": tail, "amount": float(amount)}
@@ -22,9 +23,35 @@ class CashflowOracleTests(unittest.TestCase):
         self.assertAlmostEqual(self.got["total_reserve"], 148)
         self.assertEqual(verify(self.request, self.got), 3)
 
+    def test_totals_model_and_json_types_are_not_interchangeable(self):
+        for table, key, wrong in [(None, "total_latest", 499), (None, "total_ultimate", 0),
+                                  (None, "estimator", "cape-cod"), ("origins", "origin", False),
+                                  ("origins", "reserve", False), ("payments", "origin", True),
+                                  ("payments", "is_tail", 0)]:
+            bad = copy.deepcopy(self.got)
+            (bad[table][0] if table else bad)[key] = wrong
+            with self.subTest(key=key), self.assertRaises(AssertionError):
+                verify(self.request, bad)
+
+    def test_reference_rejects_missing_reordered_and_nonfinite_origins(self):
+        from differential import verify_origins
+        expected = [180, 216, 252]
+        self.assertEqual(verify_origins(self.got, expected, 3), 0)
+        for rows in [self.got["origins"][:-1], self.got["origins"][::-1]]:
+            with self.assertRaises(AssertionError):
+                verify_origins(dict(origins=rows), expected, 3)
+        for value in (float("nan"), float("inf"), 181):
+            bad = copy.deepcopy(self.got)
+            bad["origins"][0]["ultimate"] = value
+            with self.assertRaises(AssertionError):
+                verify_origins(bad, expected, 3)
+            with self.assertRaises(AssertionError):
+                verify_origins(self.got, [value, 216, 252], 3)
+
     def test_cancellation_cannot_hide_a_missing_reserve(self):
         req = dict(triangle=[[1, 2], [10**16]], estimator="bornhuetter-ferguson", prior=[0, 2])
-        got = dict(schema="moonrunoff/v1", total_reserve=1, origins=[
+        got = dict(schema="moonrunoff/v1", total_reserve=1, estimator=req["estimator"],
+                   total_latest=10**16+2, total_ultimate=10**16+2, origins=[
             dict(origin=0, age=1, latest=2, ultimate=2, reserve=0),
             dict(origin=1, age=0, latest=10**16, ultimate=10**16, reserve=1)],
             payments=[dict(origin=1, age=1, calendar=2, is_tail=False, amount=1)])
@@ -62,7 +89,7 @@ class CashflowOracleTests(unittest.TestCase):
         got["origins"] = [{"origin": i, "age": 2-i, "latest": 1,
                            "ultimate": float(u), "reserve": float(u)-1}
                           for i, u in enumerate(ultimate)]
-        got["total_reserve"] = 1
+        got.update(total_reserve=1, estimator="chain-ladder", total_latest=3, total_ultimate=4)
         got["payments"] = [{"origin": i, "age": age, "calendar": i+age,
                             "is_tail": tail, "amount": float(amount)}
                            for (i, age, tail), amount in payments.items()]

@@ -90,8 +90,15 @@ fn ScaledSquares::add(self : ScaledSquares, value : Double) -> Unit {
 }
 
 ///|
-fn ScaledSquares::rms(self : ScaledSquares, count : Double) -> Double {
-  self.scale * (self.sum / count).sqrt()
+fn ScaledSquares::rms(
+  self : ScaledSquares,
+  count : Double,
+) -> Double raise RunoffError {
+  checked_product(
+    self.scale,
+    (self.sum / count).sqrt(),
+    "root mean square error",
+  )
 }
 
 ///|
@@ -117,7 +124,9 @@ fn residual_summary(
   {
     pairs: pairs.length(),
     zero_bases,
-    mean_absolute_residual: absolute / count,
+    mean_absolute_residual: checked_ratio(
+      absolute, count, "mean absolute residual",
+    ),
     root_mean_square_residual: squares.rms(count),
     maximum_absolute_residual: maximum,
   }

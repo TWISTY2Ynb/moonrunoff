@@ -152,6 +152,7 @@ fn request_pattern(
         explicit: true,
         recent: 0,
         excluded: [],
+        omit: Map([]),
         overrides: [],
         stats: [],
       }
@@ -168,7 +169,7 @@ fn request_pattern(
         "overrides",
         [],
       )
-      let (stats, growth) = select_growth(
+      let (stats, growth, omit) = select_growth(
         triangle,
         average~,
         recent~,
@@ -180,7 +181,7 @@ fn request_pattern(
         growth,
         tail,
       )
-      { pattern, explicit: false, recent, excluded, overrides, stats, }
+      { pattern, explicit: false, recent, excluded, omit, overrides, stats, }
     }
   }
 }

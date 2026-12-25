@@ -10,7 +10,7 @@ RNG = random.Random(20261109)
 def execute(request):
     result = subprocess.run(['moon', 'run', 'cmd/moonrunoff', '--', '--request',
                              json.dumps(request, separators=(',', ':'))], cwd=ROOT,
-                            capture_output=True, text=True, check=True)
+                            capture_output=True, text=True, check=True, timeout=90)
     return json.loads(result.stdout)
 
 def pattern(rows, average):
@@ -42,6 +42,24 @@ def expected(rows, cdfs, estimator, prior, exposure):
         current = [x+p*(1-1/f) for x,p,f in zip(latest,current,cdfs)]
     return current
 
+def verify_origins(got, expected, n):
+    if len(got["origins"]) != n or len(expected) != n:
+        raise AssertionError("wrong origin count")
+    maximum = 0.0
+    for i, (origin, value) in enumerate(zip(got["origins"], expected)):
+        if (type(origin["origin"]) is not int or type(origin["age"]) is not int
+                or origin["origin"] != i or origin["age"] != n - i - 1):
+            raise AssertionError("wrong origin coordinates")
+        actual, want = origin["ultimate"], float(value)
+        if type(actual) not in (int, float) or not math.isfinite(actual) or not math.isfinite(want):
+            raise AssertionError((origin, want))
+        relative = abs(actual - want) / (1 + abs(want))
+        if not relative < 1e-10:
+            raise AssertionError((origin, want))
+        maximum = max(maximum, relative)
+    return maximum
+
+
 def main():
     cases = cells = 0
     maximum = 0.0
@@ -65,17 +83,9 @@ def main():
                 if estimator=='cape-cod': req['exposure']=exposure
                 got = execute(req)
                 want = expected(rows,cdfs,estimator,prior,exposure)
-                if len(got['origins']) != n:
-                    raise AssertionError('wrong origin count')
-                for i, (origin, value) in enumerate(zip(got['origins'], want)):
-                    if origin['origin'] != i or origin['age'] != n - i - 1:
-                        raise AssertionError('wrong origin coordinates')
-                    relative = abs(origin['ultimate']-float(value))/(1+abs(float(value)))
-                    maximum=max(maximum,relative)
-                    if not relative < 1e-10:
-                        raise AssertionError((req, origin, value))
-                    cells += 1
-                payment_total = sum(p['amount'] for p in got['payments'])
+                maximum = max(maximum, verify_origins(got, want, n))
+                cells += n
+                payment_total = math.fsum(p['amount'] for p in got['payments'])
                 if not math.isclose(payment_total, got['total_reserve'], abs_tol=1e-8, rel_tol=1e-10):
                     raise AssertionError('payment total mismatch')
                 cases += 1

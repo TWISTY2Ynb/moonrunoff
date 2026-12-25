@@ -110,20 +110,27 @@ def cases():
             yield req
 
 
+def nonnegative(value):
+    return type(value) in (int, float) and math.isfinite(value) and value >= 0
+
+
 def verify(request, got):
     ultimate, expected = reference(request)
     n = len(ultimate)
     require(got["schema"] == "moonrunoff/v1", "schema changed")
+    require(got["estimator"] == request.get("estimator", "chain-ladder"), "wrong estimator")
     require(len(got["origins"]) == n, "origin count")
     by_origin = [[] for _ in range(n)]
     actual = {}
     for payment in got["payments"]:
         i, age, tail = payment["origin"], payment["age"], payment["is_tail"]
+        require(type(i) is int and type(age) is int and type(tail) is bool
+                and type(payment["calendar"]) is int, "invalid payment coordinates")
         key = i, age, tail
         amount = payment["amount"]
         require(key not in actual and key in expected, "unexpected/duplicate payment")
         require(payment["calendar"] == i + age and i + age >= n, "calendar geometry")
-        require(math.isfinite(amount) and amount >= 0, "negative/nonfinite payment")
+        require(nonnegative(amount), "negative/nonfinite payment")
         if expected[key] == 0:
             require(amount == 0, "zero-weight payment received rounding drift")
         actual[key] = amount
@@ -134,9 +141,10 @@ def verify(request, got):
         require(math.isclose(actual[key], float(want), rel_tol=5e-11),
                 (key, actual[key], float(want)))
     for i, (row, want) in enumerate(zip(got["origins"], ultimate)):
+        require(type(row["origin"]) is int and type(row["age"]) is int, "invalid origin coordinates")
+        require(all(nonnegative(row[k]) for k in ("latest", "ultimate", "reserve")), "invalid amount")
         scale = max(abs(float(want)), abs(row["latest"]), 1e-300)
         require(row["origin"] == i and row["age"] == n - i - 1, "origin geometry")
-        require(math.isfinite(row["ultimate"]) and row["reserve"] >= 0, "invalid ultimate/reserve")
         require(abs(row["ultimate"] - float(want)) <= 5e-11 * scale, "ultimate oracle mismatch")
         latest = Q(request["triangle"][i][-1])
         require(row["latest"] == float(latest), "latest mismatch")
@@ -147,7 +155,10 @@ def verify(request, got):
                 ("origin budget mismatch", i))
     reserve = math.fsum(row["reserve"] for row in got["origins"])
     require(abs(math.fsum(actual.values()) - reserve) <= 5e-13 * max(reserve, 1e-300), "payment total")
-    require(abs(got["total_reserve"] - reserve) <= 5e-13 * max(reserve, 1e-300), "report total")
+    for field in ("latest", "ultimate", "reserve"):
+        total = got["total_" + field]
+        want = math.fsum(row[field] for row in got["origins"])
+        require(nonnegative(total) and math.isclose(total, want, rel_tol=5e-13), ("report total", field))
     return len(expected)
 
 

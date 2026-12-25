@@ -3,8 +3,15 @@
 pub fn Triangle::from_incremental(
   rows : Array[Array[Double]],
 ) -> Triangle raise RunoffError {
+  let n = rows.length()
+  if n < 2 || n > 128 {
+    raise Shape("triangle order must be 2..128")
+  }
   let cumulative : Array[Array[Double]] = []
-  for row in rows {
+  for i, row in rows {
+    if row.length() != n - i {
+      raise Shape("row length must equal order minus origin index")
+    }
     let mut sum = 0.0
     let result : Array[Double] = []
     for x in row {
@@ -55,15 +62,7 @@ pub fn Triangle::scale(
   factor : Double,
 ) -> Triangle raise RunoffError {
   nonnegative(factor, "scale must be finite and nonnegative")
-  let rows : Array[Array[Double]] = []
-  for row in self.rows {
-    let scaled : Array[Double] = []
-    for x in row {
-      scaled.push(checked_product(x, factor, "triangle scale"))
-    }
-    rows.push(scaled)
-  }
-  Triangle::new(rows)
+  self.restate(Array::make(self.order(), factor))
 }
 
 ///|

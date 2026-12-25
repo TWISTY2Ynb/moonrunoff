@@ -45,6 +45,20 @@ fn checked_product(
 }
 
 ///|
+// Divisors here are strictly positive counts or validated nonzero totals.
+fn checked_ratio(
+  x : Double,
+  y : Double,
+  label : String,
+) -> Double raise RunoffError {
+  let value = checked(x / y, label + " overflow")
+  if value == 0.0 && x != 0.0 {
+    raise Numerical(label + " underflow")
+  }
+  value
+}
+
+///|
 fn nonnegative(x : Double, context : String) -> Unit raise RunoffError {
   let _ = checked(x, context)
   if x < 0.0 {

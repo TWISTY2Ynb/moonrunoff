@@ -39,7 +39,7 @@ fn estimate_pair_column(
   triangle : Triangle,
   age : Int32,
   average : Average,
-  excluded : Array[(Int32, Int32)],
+  excluded : Map[(Int32, Int32), Bool],
   recent : Int32,
 ) -> (FactorStat, Double) raise RunoffError {
   let n = triangle.order()
@@ -139,7 +139,7 @@ pub fn development_factors(
 ) -> Array[FactorStat] raise RunoffError {
   let out : Array[FactorStat] = []
   for age in 0..<(triangle.order() - 1) {
-    out.push(estimate_pair_column(triangle, age, average, [], 0).0)
+    out.push(estimate_pair_column(triangle, age, average, Map([]), 0).0)
   }
   out
 }

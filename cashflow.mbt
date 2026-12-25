@@ -31,7 +31,17 @@ fn Pattern::allocate(
   let later = f * self.excess[age]
   let small = now.min(later)
   let total = self.excess[age - 1]
-  let amount = if small < 1.0 && total > 1.0 {
+  let amount = if small < 1.0e-280 && total > 1.0e-125 {
+    // A tiny gain can be meaningful when applied to a large reserve.
+    // Shift before either the ratio or the later-share product rounds.
+    let shift = 1.3407807929942597e154
+    let weight = if now <= later {
+      now * shift
+    } else {
+      f * (self.excess[age] * shift)
+    }
+    budget * weight / total / shift
+  } else if small < 1.0 && total > 1.0 {
     // Multiplying first avoids an underflowing weight when the CDF is huge.
     budget * small / total
   } else {
@@ -69,7 +79,7 @@ pub fn Estimate::payments(self : Estimate) -> Array[Payment] raise RunoffError {
         is_tail: false,
       })
     }
-    if p.tail > 1.0 {
+    if p.tail_growth() > 0.0 {
       out.push({
         origin: row.origin,
         age: p.order(),

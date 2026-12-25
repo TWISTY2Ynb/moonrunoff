@@ -8,8 +8,8 @@ from pathlib import Path
 
 MINIMUM_VERSION = (1, 0, 0, 2, 1)  # 1.0.0-rc1; alpha < beta < rc < stable
 _VERSION = re.compile(
-    r"\bv(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
-    r"(?:-(alpha|beta|rc)(0|[1-9]\d*))?"
+    r"\bv(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
+    r"(?:-(alpha|beta|rc)(0|[1-9][0-9]*))?"
     r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?=\s|$)"
 )
 

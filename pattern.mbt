@@ -13,7 +13,15 @@ pub fn Pattern::new(
   factors : Array[Double],
   tail~ : Double = 1.0,
 ) -> Pattern raise RunoffError {
+  check_factor_count(factors)
   make_pattern(factors, factors.map(fn(f) { f - 1.0 }), tail)
+}
+
+///|
+fn check_factor_count(factors : Array[Double]) -> Unit raise RunoffError {
+  if factors.length() < 1 || factors.length() > 127 {
+    raise Shape("pattern requires 1..127 factors")
+  }
 }
 
 ///|
@@ -21,29 +29,27 @@ fn make_pattern(
   factors : Array[Double],
   growth : Array[Double],
   tail : Double,
+  tail_growth? : Double,
 ) -> Pattern raise RunoffError {
   if growth.length() != factors.length() {
     raise Shape("growth count differs from factor count")
   }
-  if factors.length() < 1 || factors.length() > 127 {
-    raise Shape("pattern requires 1..127 factors")
-  }
+  check_factor_count(factors)
   nonnegative(tail, "tail must be finite")
   if tail < 1.0 {
     raise Value("tail must be at least one")
   }
+  let tail_delta = tail_growth.unwrap_or(tail - 1.0)
+  check_growth(tail, tail_delta)
   let cdf = Array::make(factors.length() + 1, tail)
-  let excess = Array::make(factors.length() + 1, tail - 1.0)
+  let excess = Array::make(factors.length() + 1, tail_delta)
   let mut age = factors.length() - 1
   while age >= 0 {
     nonnegative(factors[age], "factor must be finite")
     if factors[age] < 1.0 {
       raise Value("factor must be at least one")
     }
-    nonnegative(growth[age], "factor growth must be finite and nonnegative")
-    if growth[age] != factors[age] - 1.0 && 1.0 + growth[age] != factors[age] {
-      raise Value("factor growth disagrees with factor")
-    }
+    check_growth(factors[age], growth[age])
     cdf[age] = checked(
       cdf[age + 1] * factors[age],
       "cumulative factor overflow",
@@ -60,12 +66,25 @@ fn make_pattern(
 }
 
 ///|
+fn check_growth(factor : Double, growth : Double) -> Unit raise RunoffError {
+  nonnegative(growth, "factor growth must be finite and nonnegative")
+  if growth != factor - 1.0 && 1.0 + growth != factor {
+    raise Value("factor growth disagrees with factor")
+  }
+}
+
+///|
+fn Pattern::tail_growth(self : Pattern) -> Double {
+  self.excess[self.order() - 1]
+}
+
+///|
 pub fn Pattern::fit(
   triangle : Triangle,
   average~ : Average = Volume,
   tail~ : Double = 1.0,
 ) -> Pattern raise RunoffError {
-  let (stats, growth) = select_growth(triangle, average~)
+  let (stats, growth, _) = select_growth(triangle, average~)
   make_pattern(stats.map(fn(s) { s.factor }), growth, tail)
 }
 

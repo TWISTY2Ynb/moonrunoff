@@ -21,30 +21,96 @@ pub fn stress_pattern(
   if multipliers.length() != pattern.factors.length() {
     raise Shape("stress factor count differs from pattern")
   }
-  nonnegative(tail_multiplier, "tail multiplier must be finite and nonnegative")
   let xs : Array[Double] = []
   let growth : Array[Double] = []
   for i in 0..<multipliers.length() {
-    nonnegative(
+    let (f, g) = stressed_factor(
+      pattern.factors[i],
+      pattern.growth[i],
       multipliers[i],
-      "stress multiplier must be finite and nonnegative",
     )
-    let m = multipliers[i]
-    let factor = checked(pattern.factors[i] * m, "stressed factor overflow")
-    if m >= 1.0 && factor < 2.0 {
-      let g = pattern.growth[i] * m + (m - 1.0)
-      xs.push(1.0 + g)
-      growth.push(g)
-    } else {
-      xs.push(factor)
-      growth.push(factor - 1.0)
-    }
+    xs.push(f)
+    growth.push(g)
   }
-  make_pattern(
-    xs,
-    growth,
-    checked(pattern.tail * tail_multiplier, "stressed tail overflow"),
+  let (tail, tail_growth) = stressed_factor(
+    pattern.tail,
+    pattern.tail_growth(),
+    tail_multiplier,
   )
+  make_pattern(xs, growth, tail, tail_growth~)
+}
+
+///|
+// A displayed factor can be one even though selection retained a small gain.
+fn factor_units(f : Double, growth : Double) -> BigInt {
+  if growth == f - 1.0 {
+    binary_units(f)
+  } else {
+    binary_units(1.0) + binary_units(growth)
+  }
+}
+
+///|
+fn stressed_factor(
+  f : Double,
+  growth : Double,
+  m : Double,
+) -> (Double, Double) raise RunoffError {
+  nonnegative(m, "stress multiplier must be finite and nonnegative")
+  if m == 1.0 {
+    return (f, growth)
+  }
+  let product = factor_units(f, growth) * binary_units(m)
+  let gain = product - (1N << 2148)
+  if gain < 0N {
+    // Keep the established Double boundary for reciprocal multipliers.
+    if f * m == 1.0 {
+      return (1.0, 0.0)
+    }
+    raise Value("stressed factor must be at least one")
+  }
+  // Round the gain first near one, just like selection. Independently
+  // rounding both quantities can put them on opposite sides of a tie.
+  if gain < 1N << 2148 {
+    let g = rounded_units(gain, 2148)
+    (1.0 + g, g)
+  } else {
+    let factor = rounded_units(product, 2148)
+    (factor, factor - 1.0)
+  }
+}
+
+///|
+// Evaluate both portfolio ultimates by Horner's rule from the youngest
+// origin. Common binary scaling keeps cancellation exact across both
+// factors and origins. Strip shared powers of two at each step.
+fn scenario_difference(
+  t : Triangle,
+  base : Pattern,
+  alt : Pattern,
+) -> Double raise RunoffError {
+  let mut left = 0N
+  let mut right = 0N
+  let mut scale = 1074
+  for age in 0..<t.order() {
+    let paid = binary_units(t.rows[t.order() - 1 - age][age]) << (scale - 1074)
+    let (a, b) = if age == t.order() - 1 {
+      (
+        factor_units(base.tail, base.tail_growth()),
+        factor_units(alt.tail, alt.tail_growth()),
+      )
+    } else {
+      (
+        factor_units(base.factors[age], base.growth[age]),
+        factor_units(alt.factors[age], alt.growth[age]),
+      )
+    }
+    let strip = a.ctz().min(b.ctz()).min(1074)
+    left = (left + paid) * (a >> strip)
+    right = (right + paid) * (b >> strip)
+    scale += 1074 - strip
+  }
+  rounded_units(right - left, scale)
 }
 
 ///|
@@ -56,25 +122,6 @@ pub fn compare_stress(
 ) -> StressResult raise RunoffError {
   let original = chain_ladder(triangle, base)
   let scenario = chain_ladder(triangle, stressed)
-  let change : SignedSum = { sum: 0.0, correction: 0.0, }
-  // Propagate differences of products instead of subtracting portfolio totals.
-  let mut delta = stressed.tail - base.tail
-  for row in original.origins {
-    let i = row.age
-    if i < base.factors.length() {
-      let diff = if stressed.factors[i] < 2.0 && base.factors[i] < 2.0 {
-        stressed.growth[i] - base.growth[i]
-      } else {
-        stressed.factors[i] - base.factors[i]
-      }
-      delta = if diff > 0.0 {
-        base.factors[i] * delta + diff * stressed.cdf[i + 1]
-      } else {
-        stressed.factors[i] * delta + diff * base.cdf[i + 1]
-      }
-    }
-    change.add(checked_product(row.latest, delta, "stress difference"))
-  }
   let before = original.total_reserve()
   let after = scenario.total_reserve()
   stress_result(
@@ -84,7 +131,7 @@ pub fn compare_stress(
     if before == 0.0 || after == 0.0 {
       after - before
     } else {
-      change.value()
+      scenario_difference(triangle, base, stressed)
     },
   )
 }
@@ -117,7 +164,7 @@ fn stress_result(
     relative_change: if base_reserve == 0.0 {
       None
     } else {
-      Some(checked(change / base_reserve, "stress relative change overflow"))
+      Some(checked_ratio(change, base_reserve, "stress relative change"))
     },
   }
 }

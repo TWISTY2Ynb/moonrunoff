@@ -95,18 +95,33 @@ pub fn Estimate::discounted_reserves(
       "discount curve requires order forward rates including tail horizon",
     )
   }
-  let discounts : Array[Double] = []
+  // Store very small discounts in units of 2^-512. Rounding a cumulative
+  // factor to a few subnormal bits *before* applying a large payment can
+  // change an ordinary present value by a material fraction.
+  let shift = 1.3407807929942597e154
+  let discounts : Array[(Double, Bool)] = []
+  let mut scaled = false
   let mut discount = 1.0
   for rate in forward_rates {
     let _ = checked(rate, "forward rate must be finite")
     if rate <= -1.0 {
       raise Value("forward rates must exceed minus one")
     }
-    discount = checked(discount / (1.0 + rate), "discount factor overflow")
-    if discount == 0.0 {
+    let divisor = 1.0 + rate
+    let next = checked(discount / divisor, "discount factor overflow")
+    if !scaled && next < 1.0e-280 {
+      discount = discount * shift / divisor
+      scaled = true
+    } else if scaled && next > 1.0e-100 {
+      discount = next / shift
+      scaled = false
+    } else {
+      discount = next
+    }
+    if discount == 0.0 || (scaled && discount / shift == 0.0) {
       raise Numerical("discount factor underflow")
     }
-    discounts.push(discount)
+    discounts.push((discount, scaled))
   }
   let out = Array::make(n, 0.0)
   for payment in self.payments() {
@@ -114,11 +129,13 @@ pub fn Estimate::discounted_reserves(
     if horizon < 0 || horizon >= n {
       raise Numerical("payment horizon outside discount curve")
     }
-    let discounted = checked_product(
-      payment.amount,
-      discounts[horizon],
-      "discounted payment",
-    )
+    let (weight, shifted) = discounts[horizon]
+    let amount = checked_product(payment.amount, weight, "discounted payment")
+    let discounted = if shifted {
+      checked_product(amount, 1.0 / shift, "discounted payment")
+    } else {
+      amount
+    }
     out[payment.origin] = checked(
       out[payment.origin] + discounted,
       "discounted reserve overflow",

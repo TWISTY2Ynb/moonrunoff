@@ -1,6 +1,6 @@
 ///|
 /// Complete cumulative development table, preserving every observed value.
-/// Includes an additional tail column only when tail>1.
+/// Includes an additional tail column only for positive tail growth.
 pub fn Estimate::projected_cumulative(
   self : Estimate,
   triangle : Triangle,
@@ -25,7 +25,7 @@ pub fn Estimate::projected_cumulative(
         checked(self.origins[origin].latest + spent, "projected cell overflow"),
       )
     }
-    if self.pattern.tail > 1.0 {
+    if self.pattern.tail_growth() > 0.0 {
       row.push(self.origins[origin].ultimate)
     }
     // Ultimate is exact at the final development or tail column.
@@ -48,12 +48,15 @@ pub fn Triangle::combine(
   for i in 0..<self.order() {
     let row : Array[Double] = []
     for age in 0..<(self.order() - i) {
-      row.push(
-        checked(
-          self.rows[i][age] + other.rows[i][age],
-          "combined claims overflow",
-        ),
-      )
+      let left = self.rows[i]
+      let right = other.rows[i]
+      let value = checked(left[age] + right[age], "combined claims overflow")
+      if age > 0 &&
+        value == row[age - 1] &&
+        (left[age] > left[age - 1] || right[age] > right[age - 1]) {
+        raise Numerical("increment lost when combining triangles")
+      }
+      row.push(value)
     }
     rows.push(row)
   }
@@ -74,8 +77,15 @@ pub fn Triangle::restate(
   for i in 0..<self.order() {
     nonnegative(weights[i], "restatement weights must be finite nonnegative")
     let row : Array[Double] = []
-    for value in self.rows[i] {
-      row.push(checked_product(value, weights[i], "restated claims"))
+    for age, value in self.rows[i] {
+      let amount = checked_product(value, weights[i], "restated claims")
+      if age > 0 &&
+        weights[i] > 0.0 &&
+        amount == row[age - 1] &&
+        value > self.rows[i][age - 1] {
+        raise Numerical("increment lost during restatement")
+      }
+      row.push(amount)
     }
     rows.push(row)
   }

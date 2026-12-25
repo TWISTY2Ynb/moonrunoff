@@ -17,25 +17,24 @@ fn select_growth(
   recent~ : Int32 = 0,
   excluded~ : Array[(Int32, Int32)] = [],
   overrides~ : Array[(Int32, Double)] = [],
-) -> (Array[FactorStat], Array[Double]) raise RunoffError {
+) -> (Array[FactorStat], Array[Double], Map[(Int32, Int32), Bool]) raise RunoffError {
   let growth : Array[Double] = []
   let n = triangle.order()
   if recent < 0 || recent > n {
     raise Selection("recent window outside 0..order")
   }
-  for k in 0..<excluded.length() {
-    let (origin, age) = excluded[k]
+  let omit : Map[(Int32, Int32), Bool] = Map([])
+  for (origin, age) in excluded {
     if age < 0 || age >= n - 1 || origin < 0 || origin >= n - age - 1 {
       raise Selection("excluded pair is not observed")
     }
-    for j in 0..<k {
-      if excluded[j] == excluded[k] {
-        raise Selection("duplicate excluded pair")
-      }
+    if omit.contains((origin, age)) {
+      raise Selection("duplicate excluded pair")
     }
+    omit[(origin, age)] = true
   }
-  for k in 0..<overrides.length() {
-    let (age, factor) = overrides[k]
+  let manual : Map[Int32, Double] = Map([])
+  for (age, factor) in overrides {
     if age < 0 || age >= n - 1 {
       raise Selection("override age outside pattern")
     }
@@ -43,21 +42,14 @@ fn select_growth(
     if factor < 1.0 {
       raise Selection("override factor must be at least one")
     }
-    for j in 0..<k {
-      if overrides[j].0 == age {
-        raise Selection("duplicate override age")
-      }
+    if manual.contains(age) {
+      raise Selection("duplicate override age")
     }
+    manual[age] = factor
   }
   let out : Array[FactorStat] = []
   for age in 0..<(n - 1) {
-    let mut manual : Double? = None
-    for pair in overrides {
-      if pair.0 == age {
-        manual = Some(pair.1)
-      }
-    }
-    match manual {
+    match manual.get(age) {
       Some(factor) => {
         growth.push(factor - 1.0)
         out.push({
@@ -71,12 +63,12 @@ fn select_growth(
       }
       None => {
         let (stat, delta) = estimate_pair_column(
-          triangle, age, average, excluded, recent,
+          triangle, age, average, omit, recent,
         )
         out.push(stat)
         growth.push(delta)
       }
     }
   }
-  (out, growth)
+  (out, growth, omit)
 }
