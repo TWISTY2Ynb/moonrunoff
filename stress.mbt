@@ -41,16 +41,6 @@ pub fn stress_pattern(
 }
 
 ///|
-// A displayed factor can be one even though selection retained a small gain.
-fn factor_units(f : Double, growth : Double) -> BigInt {
-  if growth == f - 1.0 {
-    binary_units(f)
-  } else {
-    binary_units(1.0) + binary_units(growth)
-  }
-}
-
-///|
 fn stressed_factor(
   f : Double,
   growth : Double,

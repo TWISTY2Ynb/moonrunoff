@@ -21,6 +21,21 @@ pub fn CapeCodResult::estimate(self : CapeCodResult) -> Estimate {
 }
 
 ///|
+// Near one, use the independently rounded reported share. For a very
+// large CDF, divide directly so a subnormal reciprocal cannot lose bits.
+fn Pattern::adjust_exposure(
+  self : Pattern,
+  age : Int32,
+  value : Double,
+) -> Double {
+  if self.cdf[age] < 2.0 {
+    value * self.reported[age]
+  } else {
+    value / self.cdf[age]
+  }
+}
+
+///|
 /// Exposures share one unit and must be positive. Rate is fitted to paid claims.
 pub fn cape_cod(
   triangle : Triangle,
@@ -38,7 +53,7 @@ pub fn cape_cod(
     let age = triangle.order() - i - 1
     paid = checked(paid + triangle.rows[i][age], "Cape Cod paid overflow")
     adjusted_exposure = checked(
-      adjusted_exposure + exposure[i] / pattern.cdf[age],
+      adjusted_exposure + pattern.adjust_exposure(age, exposure[i]),
       "adjusted exposure overflow",
     )
   }
@@ -53,7 +68,7 @@ pub fn cape_cod(
     adjusted_exposure = 0.0
     for i in 0..<triangle.order() {
       let age = triangle.order() - i - 1
-      adjusted_exposure += exposure[i] * scale / pattern.cdf[age]
+      adjusted_exposure += pattern.adjust_exposure(age, exposure[i] * scale)
     }
   }
   let denominator = adjusted_exposure

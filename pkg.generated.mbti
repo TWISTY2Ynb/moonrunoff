@@ -153,7 +153,7 @@ pub fn PairDiagnostic::to_repr(Self) -> @debug.Repr
 type Pattern
 pub fn Pattern::cumulative_factors(Self) -> Array[Double]
 pub fn Pattern::factors(Self) -> Array[Double]
-pub fn Pattern::fit(Triangle, average? : Average, tail? : Double) -> Self raise RunoffError
+pub fn Pattern::fit(Triangle, average? : Average, tail? : Double, recent? : Int32, excluded? : Array[(Int32, Int32)], overrides? : Array[(Int32, Double)]) -> Self raise RunoffError
 pub fn Pattern::from_json(String) -> Self raise RunoffError
 pub fn Pattern::new(Array[Double], tail? : Double) -> Self raise RunoffError
 pub fn Pattern::order(Self) -> Int32

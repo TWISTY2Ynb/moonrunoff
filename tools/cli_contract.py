@@ -1,14 +1,35 @@
 """Exercise user argument boundaries on the actual selected runner."""
 import argparse
 import json
+import math
+import os
+import re
 from pathlib import Path
 import subprocess
+
+
+def check_readme_legacy():
+    root = Path(__file__).resolve().parents[1]
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    command, = re.findall(r"```powershell\n(moon\.exe run cmd/moonrunoff -- --request '[^'\n]+')\n```", readme)
+    payload = command.split("'", 2)[1].replace(r'\"', '"')
+    if (f"moon run cmd/moonrunoff -- --request '{payload}'" not in readme
+            or json.loads(payload) != {"triangle": [[100, 150, 180], [120, 180], [140]]}):
+        raise AssertionError("PowerShell and Bash examples disagree")
+    if os.name == "nt":
+        result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                                 command + "; exit $LASTEXITCODE"],
+                                cwd=root, capture_output=True, text=True, timeout=90, check=True)
+        if not math.isclose(json.loads(result.stdout)["total_reserve"], 148, rel_tol=1e-12):
+            raise AssertionError(result.stdout)
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--target", default="wasm-gc", choices=("wasm-gc", "wasm", "js", "native"))
     target = parser.parse_args().target
+    if target == "wasm-gc":
+        check_readme_legacy()
     cmd = ["moon", "run", "cmd/moonrunoff", "--target", target, "--"]
 
     def run(*args):

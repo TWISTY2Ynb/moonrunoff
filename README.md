@@ -2,13 +2,13 @@
 
 MoonRunoff 用 MoonBit 实现累计已支付赔款三角、确定性准备金模型、未来支付分解和历史留出回测。准备金分析人员、暴露量数据工程师和模型复核人员可以复用同一组校验与数值 API，也可以通过 JSON 请求引擎集成到服务或命令行任务。代码采用 MIT 许可证。
 
-- 模块：`TWISTY2Ynb/moonrunoff@0.1.8`
+- 模块：`TWISTY2Ynb/moonrunoff@0.1.9`
 - [GitHub 源码](https://github.com/TWISTY2Ynb/moonrunoff)
 - [MoonCakes 中文说明及 API](https://mooncakes.io/docs/TWISTY2Ynb/moonrunoff)
 - [CI](https://github.com/TWISTY2Ynb/moonrunoff/actions/workflows/ci.yml)
 - [数值合同](docs/architecture.md)、[请求协议](docs/request.md)、[查重与参考边界](docs/competition/duplicate-check.md)、[验证方法](docs/verification.md)
 
-> 0.1.8 修复了多项抵消时的情景差额和回测偏差、接近 1 的压力因子、微小支付及极端折现的精度问题。正的发展增量在缩放、重述或组合后完全消失时会报错（主动置零权重除外）。使用 `audit:true` 可查看自动选择的 `factor_excess`。CLI 拒绝多余参数；模型和先验必须写在请求 JSON 中。
+> 0.1.9 修正了按窗口拟合时示例丢失微小增长的问题。累计因子和已报告比例分别从保留增长量的乘积计算，不再逐期舍入。正的发展增量在缩放、重述或组合后完全消失时会报错（主动置零权重除外）。使用 `audit:true` 可查看自动选择的 `factor_excess`。CLI 拒绝多余参数；模型和先验必须写在请求 JSON 中。
 
 ## 已实现的完整范围
 
@@ -30,7 +30,7 @@ MoonCakes 服务端独立选择构建环境；本项目的 CI 固定版本不代
 
 ```sh
 moon update
-moon add TWISTY2Ynb/moonrunoff@0.1.8
+moon add TWISTY2Ynb/moonrunoff@0.1.9
 ```
 
 在消费者包的 `moon.pkg` 中声明：
@@ -67,7 +67,7 @@ fn main raise {
 
 旧版可能在合法十进制因子、末期发展因子为 1 且尾因子为 1 时，将累计舍入差额扣到零权重支付上，导致报告异常。0.1.4 改为按条件权重逐期分配剩余准备金；最后一个实际支付期领取剩余预算，零权重期间保持零，不靠放宽负数容差或吞掉异常修复。
 
-以下最小样例同时覆盖默认自动拟合入口（四后端 CI 均执行相应回归）：
+以下最小样例同时覆盖默认自动拟合入口（四后端 CI 均执行相应回归）。Windows PowerShell 5.1 用户请按下文 [CLI 与服务接入](#cli-与服务接入) 的方式转义双引号：
 
 ```sh
 moon run cmd/moonrunoff -- --request '{"triangle":[[1,1.001,1.1011,1.1011],[1,1.001,1.1011],[1,1.001],[1]]}'
@@ -89,7 +89,7 @@ moon run examples/review
 
 ## CLI 与服务接入
 
-以下命令适用于 Bash 和 PowerShell；JSON 用单引号括起：
+本文所有 `sh` / `bash` 代码块中的 JSON 参数适用于 Bash 和 PowerShell 7.3+（默认的非 `Legacy` 参数传递模式），用单引号括起整个 JSON：
 
 ```sh
 moon run cmd/moonrunoff -- --request '{"triangle":[[100,150,180],[120,180],[140]]}'
@@ -97,6 +97,14 @@ moon run cmd/moonrunoff -- --request '{"triangle":[[100,150,180],[120,180],[140]
 moon run cmd/moonrunoff -- --request '{"triangle":[[100,150,180],[120,190],[140]],"action":"backtest"}'
 moon run cmd/moonrunoff -- --request '{"triangle":[[100,150,180],[120,180],[140]],"action":"stress","shock":0.02}'
 ```
+
+**Windows PowerShell 5.1 或 `Legacy` 模式**：调用 `moon.exe` 时，外层仍用单引号，本文示例的 JSON 内部双引号改写为 `\"`，否则可能被移除。例如：
+
+```powershell
+moon.exe run cmd/moonrunoff -- --request '{\"triangle\":[[100,150,180],[120,180],[140]]}'
+```
+
+两种写法的第一个准备金样例都应得到约 `148`。反斜杠仅用于旧版命令行，不属于 JSON 内容。
 
 CLI 只接受一组 `--request` 加一个 JSON 对象；模型参数必须写在 JSON 内。前置、后置或重复参数均报错。显式 `factors` 不能再与 `average` 同用。
 
@@ -114,7 +122,7 @@ moon run cmd/moonrunoff -- --request '{"triangle":[[10,100,100],[10,20],[10]],"a
 
 `selected_factors(t, average=Volume, recent=2, excluded=[(1,0)], overrides=[(2,1.1)])` 返回逐发展期的 factor、样本数、零基数计数和分子/分母；坐标均从 0 开始。`recent=0` 使用全部配对；最近窗口按原始事故期选择，随后应用排除，不回填更早配对。手工覆盖对应统计样本数为 0，明确表示没有拟合。
 
-拟合时请直接使用 `Pattern::fit` 或请求的选择控制。接近 1 的拟合因子可能显示为 1，但增长量仍为正。保存模式时请用 `Pattern::to_json` / `Pattern::from_json`，不要只复制显示因子重新构造；手填的因子 1 始终表示无增长。
+拟合时请直接使用 `Pattern::fit(t, recent=2, excluded=[(1,0)], overrides=[(2,1.1)], tail=1.05)`（0.1.9 起支持与请求相同的选择控制），或直接发送请求。`selected_factors` 用于查看统计量，不要将其 `factor` 列传给 `Pattern::new` 代替拟合。接近 1 的拟合因子可能显示为 1，但增长量仍为正。保存模式时请用 `Pattern::to_json` / `Pattern::from_json`，不要只复制显示因子重新构造；手填的因子 1 始终表示无增长。
 
 `Pattern::new(factors, tail=1.05)` 构造固定模式。CDF 包含尾因子一次。`bornhuetter_ferguson(t,p,prior)` 的 prior 是预期最终赔款，不是保费；`benktander(...,iterations=2)` 从 prior 出发执行两次 BF，次数为 1–1000；`cape_cod(t,p,exposure)` 要求每个暴露量严格为正，返回拟合赔付率和估计。
 

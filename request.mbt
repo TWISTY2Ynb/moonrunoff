@@ -169,17 +169,13 @@ fn request_pattern(
         "overrides",
         [],
       )
-      let (stats, growth, omit) = select_growth(
+      let (pattern, stats, omit) = fit_pattern(
         triangle,
         average~,
+        tail~,
         recent~,
         excluded~,
         overrides~,
-      )
-      let pattern = make_pattern(
-        stats.map(fn(row) { row.factor }),
-        growth,
-        tail,
       )
       { pattern, explicit: false, recent, excluded, omit, overrides, stats, }
     }
