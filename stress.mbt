@@ -213,12 +213,13 @@ pub fn factor_sensitivity(
     raise Numerical("positive shock rounded away")
   }
   let base = chain_ladder(triangle, pattern)
-  let total = base.total_reserve()
+  let base_units = base.reserve_units()
+  let total = rounded_sum(base_units, "reserve total overflow")
   let out : Array[StressResult] = []
   for age in 0..<pattern.factors.length() {
     // A single changed factor affects each eligible ultimate exactly once.
     // Use the requested shock itself, not (1 + shock) - 1.
-    let change : SignedSum = { sum: 0.0, correction: 0.0, }
+    let mut change = 0N
     for row in base.origins {
       if row.age <= age {
         let delta = checked_product(row.ultimate, shock, "sensitivity change")
@@ -226,11 +227,11 @@ pub fn factor_sensitivity(
         ignore(
           checked(pattern.cdf[row.age] * (1.0 + shock), "stressed CDF overflow"),
         )
-        change.add(delta)
+        change += binary_units(delta)
       }
     }
-    let amount = change.value()
-    let scenario = checked(total + amount, "stressed total overflow")
+    let amount = rounded_sum(change, "sensitivity change overflow")
+    let scenario = rounded_sum(base_units + change, "stressed total overflow")
     out.push(stress_result("age-\{age}", total, scenario, amount))
   }
   out

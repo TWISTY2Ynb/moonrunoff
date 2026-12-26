@@ -67,33 +67,24 @@ pub fn fit_summary(
 }
 
 ///|
-// Accumulate sum((x / max_abs)^2) without squaring the original magnitudes.
-priv struct ScaledSquares {
-  mut scale : Double
-  mut sum : Double
-}
-
-///|
-fn ScaledSquares::add(self : ScaledSquares, value : Double) -> Unit {
-  let x = value.abs()
-  if x > self.scale {
-    let r = self.scale / x
-    self.sum = 1.0 + self.sum * r * r
-    self.scale = x
-  } else if x > 0.0 {
-    let r = x / self.scale
-    self.sum += r * r
-  }
-}
-
-///|
-fn ScaledSquares::rms(
-  self : ScaledSquares,
-  count : Double,
+// A common maximum keeps every squared ratio finite. Sum the normalized
+// terms on one grid, rather than rescaling the running sum in input order.
+fn scaled_rms(
+  values : Array[Double],
+  maximum : Double,
 ) -> Double raise RunoffError {
+  if maximum == 0.0 {
+    return 0.0
+  }
+  let mut squares = 0N
+  for v in values {
+    let r = v / maximum
+    squares += binary_units(r * r)
+  }
+  let sum = rounded_sum(squares, "normalized squares overflow")
   checked_product(
-    self.scale,
-    (self.sum / count).sqrt(),
+    maximum,
+    (sum / values.length().to_double()).sqrt(),
     "root mean square error",
   )
 }
@@ -103,20 +94,19 @@ fn residual_summary(
   pairs : Array[PairDiagnostic],
 ) -> FitSummary raise RunoffError {
   let mut zero_bases = 0
-  let mut absolute = 0.0
-  let squares : ScaledSquares = { scale: 0.0, sum: 0.0, }
+  let mut units = 0N
   let mut maximum = 0.0
   for row in pairs {
     if row.base == 0.0 {
       zero_bases += 1
     }
     let a = row.residual.abs()
-    absolute = checked(absolute + a, "absolute residual sum overflow")
-    squares.add(a)
+    units += binary_units(a)
     if a > maximum {
       maximum = a
     }
   }
+  let absolute = rounded_sum(units, "absolute residual sum overflow")
   let count = pairs.length().to_double()
   {
     pairs: pairs.length(),
@@ -124,7 +114,10 @@ fn residual_summary(
     mean_absolute_residual: checked_ratio(
       absolute, count, "mean absolute residual",
     ),
-    root_mean_square_residual: squares.rms(count),
+    root_mean_square_residual: scaled_rms(
+      pairs.map(fn(p) { p.residual }),
+      maximum,
+    ),
     maximum_absolute_residual: maximum,
   }
 }

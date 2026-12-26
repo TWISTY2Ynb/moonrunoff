@@ -43,9 +43,9 @@ fn estimate_pair_column(
   recent : Int32,
 ) -> (FactorStat, Double) raise RunoffError {
   let n = triangle.order()
-  let mut numerator = 0.0
-  let mut denominator = 0.0
-  let mut increase = 0.0
+  let mut numerator_units = 0N
+  let mut denominator_units = 0N
+  let mut increase_units = 0N
   let mut grew = false
   let mut pairs = 0
   let mut skipped_zero = 0
@@ -54,7 +54,7 @@ fn estimate_pair_column(
   // both coordinates by one common scale BEFORE multiplying each pair.
   let mut scale = 1.0
   let mut largest = 0.0
-  let mut weight = 0.0
+  let mut weight_units = 0N
   if average == Regression {
     let mut high = 0.0
     for i in start..<(n - age - 1) {
@@ -97,20 +97,30 @@ fn estimate_pair_column(
         // Use a dimensionless sum even when the public diagnostics report
         // raw products. The increment can be much smaller than x².
         let w = x / largest
-        weight += w * w
+        weight_units += binary_units(w * w)
         regression_term(x, y - x, largest)
       }
     }
-    increase = checked(increase + delta, "factor increase overflow")
-    numerator = checked(numerator + top, "factor numerator overflow")
-    denominator = checked(denominator + bottom, "factor denominator overflow")
+    increase_units += binary_units(checked(delta, "factor increase overflow"))
+    numerator_units += binary_units(top)
+    denominator_units += binary_units(bottom)
     pairs = pairs + 1
   }
+  let numerator = rounded_sum(numerator_units, "factor numerator overflow")
+  let denominator = rounded_sum(
+    denominator_units, "factor denominator overflow",
+  )
+  let increase = rounded_sum(increase_units, "factor increase overflow")
   if pairs == 0 || denominator <= 0.0 {
     raise Selection("no usable positive-base pair for development period")
   }
   let growth = checked(
-    increase / (if average == Regression { weight } else { denominator }),
+    increase /
+    (if average == Regression {
+      rounded_sum(weight_units, "regression weight overflow")
+    } else {
+      denominator
+    }),
     "factor growth overflow",
   )
   if grew && growth < 2.2250738585072014e-308 {

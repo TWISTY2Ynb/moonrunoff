@@ -16,6 +16,7 @@ pub extend RunoffError with @debug.Debug::{to_repr}
 /// An immutable-by-contract square cumulative paid-loss upper triangle.
 struct Triangle {
   rows : Array[Array[Double]]
+  source_increments : Array[Array[Double]]?
 }
 
 ///|
@@ -90,7 +91,7 @@ pub fn Triangle::new(rows : Array[Array[Double]]) -> Triangle raise RunoffError 
     }
     copy.push(row)
   }
-  { rows: copy, }
+  { rows: copy, source_increments: None, }
 }
 
 ///|

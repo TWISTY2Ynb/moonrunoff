@@ -70,29 +70,34 @@ pub fn Estimate::estimator(self : Estimate) -> String {
 
 ///|
 pub fn Estimate::total_latest(self : Estimate) -> Double raise RunoffError {
-  let mut total = 0.0
+  let mut total = 0N
   for row in self.origins {
-    total = checked(total + row.latest, "latest total overflow")
+    total += binary_units(row.latest)
   }
-  total
+  rounded_sum(total, "latest total overflow")
 }
 
 ///|
 pub fn Estimate::total_ultimate(self : Estimate) -> Double raise RunoffError {
-  let mut total = 0.0
+  let mut total = 0N
   for row in self.origins {
-    total = checked(total + row.ultimate, "ultimate total overflow")
+    total += binary_units(row.ultimate)
+  }
+  rounded_sum(total, "ultimate total overflow")
+}
+
+///|
+fn Estimate::reserve_units(self : Estimate) -> BigInt {
+  let mut total = 0N
+  for row in self.origins {
+    total += binary_units(row.reserve)
   }
   total
 }
 
 ///|
 pub fn Estimate::total_reserve(self : Estimate) -> Double raise RunoffError {
-  let mut total = 0.0
-  for row in self.origins {
-    total = checked(total + row.reserve, "reserve total overflow")
-  }
-  total
+  rounded_sum(self.reserve_units(), "reserve total overflow")
 }
 
 ///|

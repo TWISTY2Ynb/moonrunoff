@@ -158,8 +158,85 @@ def verify(request, got):
     for field in ("latest", "ultimate", "reserve"):
         total = got["total_" + field]
         want = math.fsum(row[field] for row in got["origins"])
-        require(nonnegative(total) and math.isclose(total, want, rel_tol=5e-13), ("report total", field))
+        require(nonnegative(total) and float(total) == want, ("report total", field))
     return len(expected)
+
+
+def check_aggregation(target):
+    # Unit factors and tail=2 make every reserve equal to the paid input.
+    # Check exact rounded results, including the last finite midpoint, with
+    # an oracle independent of both the report rows and the library sums.
+    top = float.fromhex("0x1.fffffffffffffp1023")
+    q = 2.0 ** 969
+    count = 0
+    for big, rest, tail in ((2**53, [1, 1], 2), (2**60, [100]*64, 2),
+                            (top, [q, 0, 0], 1), (top, [q, q, 0], 1),
+                            (top, [q, q, q], 1)):
+        for pos in (0, len(rest)//2, len(rest)):
+            values = rest[:pos] + [big] + rest[pos:]
+            req = dict(triangle=[[0]*(len(rest)-i) + [v] for i, v in enumerate(values)],
+                       factors=[1]*len(rest), tail=tail)
+            result = subprocess.run(["moon", "run", "cmd/moonrunoff", "--target", target,
+                                     "--", "--request", json.dumps(req, separators=(",", ":"))],
+                                    cwd=ROOT, capture_output=True, text=True, timeout=90)
+            count += 1
+            try:
+                expected = math.fsum(values)
+            except OverflowError:
+                require(result.returncode == 2 and (result.stdout + result.stderr).startswith("Numerical"),
+                        ("missed overflow", pos, result.returncode))
+                continue
+            require(result.returncode == 0, ("unexpected CLI error", pos, result.stderr))
+            got = json.loads(result.stdout)
+            for field, multiplier in (("latest", 1), ("reserve", tail-1), ("ultimate", tail)):
+                require(float(got["total_" + field]) == expected * multiplier,
+                        ("rounded sum mismatch", field, pos))
+            require(math.fsum(x["amount"] for x in got["payments"]) == expected * (tail-1),
+                    ("unbalanced payment stream", pos))
+    return count
+
+
+def check_prefixes_and_exposure(target):
+    count = 0
+
+    def invoke(req, overflow=False):
+        nonlocal count
+        count += 1
+        result = subprocess.run(["moon", "run", "cmd/moonrunoff", "--target", target,
+                                 "--", "--request", json.dumps(req, separators=(",", ":"))],
+                                cwd=ROOT, capture_output=True, text=True, timeout=90)
+        if overflow:
+            require(result.returncode == 2 and (result.stdout + result.stderr).startswith("Numerical"),
+                    "missed prefix overflow")
+            return
+        require(result.returncode == 0, ("unexpected CLI error", req, result.stderr))
+        return json.loads(result.stdout)
+
+    b = 4 * 10**16
+    for suffix in ([5, 13, 6], [10, 3, 11]):
+        row = [b] + suffix
+        for average in ("volume", "simple", "regression"):
+            for extra in ({}, dict(estimator="bornhuetter-ferguson", prior=[0, 0, 0, b]),
+                          dict(estimator="benktander", prior=[0, 0, 0, b]),
+                          dict(estimator="cape-cod", exposure=[b, 1, 1, b])):
+                got = invoke(dict(incremental=True, triangle=[row, [0]*3, [0]*2, [b]],
+                                  average=average, **extra))
+                require(float(got["origins"][0]["latest"]) == math.fsum(row), "incorrect prefix")
+                require(math.isclose(got["total_reserve"], sum(suffix), rel_tol=1e-14),
+                        ("incorrect fitted reserve", got["total_reserve"]))
+    q = 2.7442804256102397e292
+    invoke(dict(incremental=True, factors=[1, 1],
+                triangle=[[1.7976931348623153e308, q, q], [0, 0], [0]]), overflow=True)
+    u = Q(1, 2**1074)
+    paid = 1e-300
+    for factor in (2.0**53, 1e300, 3.0):
+        for k in (1, 5):
+            exposure = k*u/2 + u/(2*Q(factor))
+            audit = invoke(dict(triangle=[[0, 0], [paid]], estimator="cape-cod", audit=True,
+                                tail=2, factors=[factor], exposure=[float(k*u), float(u)]))["audit"]
+            require(audit["adjusted_exposure"] == float(exposure), "exposure double rounding")
+            require(float(audit["rate"]) == float(Q(paid)/exposure), "rounded rate denominator")
+    return count
 
 
 def main():
@@ -176,7 +253,8 @@ def main():
         comparisons += verify(request, got)
         count += 1
     print(json.dumps(dict(cases=count, payment_comparisons=comparisons,
-                         target=args.target, seed=SEED)))
+                         aggregate_cases=check_aggregation(args.target),
+                         prefix_exposure_cases=check_prefixes_and_exposure(args.target), target=args.target, seed=SEED)))
 
 
 if __name__ == "__main__":

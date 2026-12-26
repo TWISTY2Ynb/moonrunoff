@@ -22,34 +22,72 @@ fn binary_units(x : Double) -> BigInt {
 }
 
 ///|
+priv enum Midpoint {
+  ToEven
+  Upward
+  Downward
+}
+
+///|
 // Convert units / 2^scale (scale >= 1074) once. Keep the top 53 bits,
 // including a possible carry into the exponent. At the bottom of the
 // range the least significant bit always has weight 2^-1074.
-fn rounded_units(units : BigInt, scale : Int32) -> Double raise RunoffError {
-  if units.is_zero() {
+fn rounded_magnitude(mag : BigInt, scale : Int32, tie : Midpoint) -> Double {
+  if mag.is_zero() {
     return 0.0
   }
-  let mag = units.abs()
   let drop = (mag.bit_length() - 53).max(scale - 1074)
   let mut significand = (mag >> drop).to_int64()
   if drop > 0 {
     let half_bit = (mag >> (drop - 1)).to_int64() & 1L
-    if half_bit != 0L &&
-      (mag >> (drop - 1) << (drop - 1) != mag || (significand & 1L) != 0L) {
+    let round_up = match tie {
+      ToEven => (significand & 1L) != 0L
+      Upward => true
+      Downward => false
+    }
+    if half_bit != 0L && (mag >> (drop - 1) << (drop - 1) != mag || round_up) {
       significand += 1L
     }
   }
   let exponent = drop - scale + 1074
-  if significand == 0L || exponent > 2045 {
+  if exponent > 2045 {
+    return 0x7FF0000000000000L.reinterpret_as_double()
+  }
+  ((exponent.to_int64() << 52) + significand).reinterpret_as_double()
+}
+
+///|
+fn rounded_units(units : BigInt, scale : Int32) -> Double raise RunoffError {
+  let result = rounded_magnitude(units.abs(), scale, ToEven)
+  if !finite(result) || (result == 0.0 && !units.is_zero()) {
     raise Numerical("difference outside Double range")
   }
-  let result = checked(
-    ((exponent.to_int64() << 52) + significand).reinterpret_as_double(),
-    "difference overflow",
-  )
   if units < 0N {
     -result
   } else {
     result
   }
+}
+
+///|
+// Monetary sums stay on the common binary64 grid until each public total
+// is rounded once. Even a term below half an ulp can change the eventual
+// result (including the transition from the largest finite value to infinity).
+fn rounded_sum(units : BigInt, context : String) -> Double raise RunoffError {
+  rounded_units(units, 1074) catch {
+    Numerical(_) => raise Numerical(context)
+    err => raise err
+  }
+}
+
+///|
+fn rounded_totals(
+  values : Array[BigInt],
+  context : String,
+) -> Array[Double] raise RunoffError {
+  let result = []
+  for x in values {
+    result.push(rounded_sum(x, context))
+  }
+  result
 }

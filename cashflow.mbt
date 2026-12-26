@@ -98,12 +98,9 @@ pub fn Estimate::payments(self : Estimate) -> Array[Payment] raise RunoffError {
 pub fn Estimate::calendar_payments(
   self : Estimate,
 ) -> Array[Double] raise RunoffError {
-  let total = Array::make(self.pattern.order() * 2, 0.0)
+  let total = Array::make(self.pattern.order() * 2, 0N)
   for p in self.payments() {
-    total[p.calendar] = checked(
-      total[p.calendar] + p.amount,
-      "calendar payment overflow",
-    )
+    total[p.calendar] += binary_units(p.amount)
   }
-  total
+  rounded_totals(total, "calendar payment overflow")
 }

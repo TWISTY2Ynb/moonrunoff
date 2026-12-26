@@ -12,73 +12,88 @@ pub fn Triangle::from_incremental(
     if row.length() != n - i {
       raise Shape("row length must equal order minus origin index")
     }
-    let mut sum = 0.0
+    let mut prefix = 0N
+    let mut previous = 0.0
     let result : Array[Double] = []
     for x in row {
       nonnegative(x, "increments must be finite and nonnegative")
-      let next = add_increment(sum, x)
-      if x > 0.0 && next == sum {
-        raise Numerical("increment lost during accumulation")
+      if x > 0.0 {
+        let delta = binary_units(x)
+        let next = checked(
+          prefix_value(prefix, delta),
+          "increment accumulation overflow",
+        )
+        if next <= previous {
+          raise Numerical("increment lost during accumulation")
+        }
+        prefix += delta
+        previous = next
       }
-      sum = next
-      result.push(sum)
+      result.push(previous)
     }
     cumulative.push(result)
   }
-  Triangle::new(cumulative)
+  {
+    rows: cumulative,
+    source_increments: Some(rows.map(fn(row) { row.copy() })),
+  }
 }
 
 ///|
-// At an exact midpoint, rounding both subtraction and addition to even
-// can map two adjacent cumulative observations to the same increment.
-// Choose the lower difference and the upper sum on those ties only.
-// FastTwoSum recovers the signed rounding error of the larger operand
-// plus/minus the smaller one; adjacent spacing can change at powers of 2.
-fn observed_increment(previous : Double, current : Double) -> Double {
-  let delta = current - previous
-  if delta > previous {
-    let overshoot = previous - (current - delta)
-    if overshoot > 0.0 {
-      let lower = (delta.reinterpret_as_int64() - 1L).reinterpret_as_double()
-      if overshoot * 2.0 == delta - lower {
-        return lower
+// Keep the whole observed prefix, not the rounded previous cell. Only
+// dominant increments need an upward tie to invert rounded subtraction.
+fn prefix_value(prefix : BigInt, delta : BigInt) -> Double {
+  rounded_magnitude(
+    prefix + delta,
+    1074,
+    if delta > prefix {
+      Upward
+    } else {
+      ToEven
+    },
+  )
+}
+
+///|
+// An ordinary adjacent difference usually reconstructs the observation.
+// Otherwise compensate for the exact prefix residual. The needed positive
+// difference has no coarser spacing than the target. When equally spaced,
+// a midpoint rounds down here and back up in prefix_value.
+fn incremental_row(row : Array[Double]) -> Array[Double] {
+  let out : Array[Double] = []
+  let mut previous = 0.0
+  let mut prefix = 0N
+  for current in row {
+    if current == previous {
+      out.push(0.0)
+    } else {
+      let direct = current - previous
+      let units = binary_units(direct)
+      if prefix_value(prefix, units) == current {
+        out.push(direct)
+        prefix += units
+      } else {
+        let delta = rounded_magnitude(
+          binary_units(current) - prefix,
+          1074,
+          Downward,
+        )
+        out.push(delta)
+        prefix += binary_units(delta)
       }
+      previous = current
     }
   }
-  delta
+  out
 }
 
 ///|
-fn add_increment(previous : Double, delta : Double) -> Double raise RunoffError {
-  let sum = checked(previous + delta, "increment accumulation overflow")
-  if delta > previous {
-    let missing = previous - (sum - delta)
-    if missing > 0.0 {
-      let upper = (sum.reinterpret_as_int64() + 1L).reinterpret_as_double()
-      if missing * 2.0 == upper - sum {
-        return upper
-      }
-    }
-  }
-  sum
-}
-
-///|
-/// Convert cumulative data to independent incremental rows.
+/// Return independent rows; retain original increments when supplied.
 pub fn Triangle::incremental(self : Triangle) -> Array[Array[Double]] {
-  self.rows.map(fn(row) {
-    let out : Array[Double] = []
-    for j in 0..<row.length() {
-      out.push(
-        if j == 0 {
-          row[j]
-        } else {
-          observed_increment(row[j - 1], row[j])
-        },
-      )
-    }
-    out
-  })
+  match self.source_increments {
+    Some(rows) => rows.map(fn(row) { row.copy() })
+    None => self.rows.map(incremental_row)
+  }
 }
 
 ///|
@@ -91,9 +106,13 @@ pub fn Triangle::at_calendar(
     raise Shape("historical calendar must be 1..order-1")
   }
   let n = calendar + 1
-  Triangle::new(
-    Array::makei(n, fn(i) { Array::makei(n - i, fn(j) { self.rows[i][j] }) }),
-  )
+  let slice = fn(rows : Array[Array[Double]]) {
+    Array::makei(n, fn(i) { Array::makei(n - i, fn(j) { rows[i][j] }) })
+  }
+  {
+    rows: slice(self.rows),
+    source_increments: self.source_increments.map(slice),
+  }
 }
 
 ///|
@@ -111,13 +130,13 @@ pub fn Triangle::scale(
 pub fn Triangle::calendar_totals(
   self : Triangle,
 ) -> Array[Double] raise RunoffError {
-  let out = Array::make(self.order(), 0.0)
+  let out = Array::make(self.order(), 0N)
   for i, row in self.incremental() {
     for j, x in row {
-      out[i + j] = checked(out[i + j] + x, "calendar total overflow")
+      out[i + j] += binary_units(x)
     }
   }
-  out
+  rounded_totals(out, "calendar total overflow")
 }
 
 ///|
@@ -125,11 +144,11 @@ pub fn Triangle::calendar_totals(
 pub fn Triangle::development_totals(
   self : Triangle,
 ) -> Array[Double] raise RunoffError {
-  let out = Array::make(self.order(), 0.0)
+  let out = Array::make(self.order(), 0N)
   for row in self.incremental() {
     for j, x in row {
-      out[j] = checked(out[j] + x, "development total overflow")
+      out[j] += binary_units(x)
     }
   }
-  out
+  rounded_totals(out, "development total overflow")
 }

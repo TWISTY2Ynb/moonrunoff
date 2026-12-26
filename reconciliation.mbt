@@ -27,26 +27,20 @@ pub fn Estimate::reconcile(
   if relative_tolerance > 0.01 {
     raise Value("relative tolerance must not exceed 0.01")
   }
-  let by_origin = Array::make(self.origins.length(), 0.0)
-  let mut payment_total = 0.0
+  let by_origin = Array::make(self.origins.length(), 0N)
+  let mut payments = 0N
   for payment in self.payments() {
     nonnegative(payment.amount, "payment must be finite nonnegative")
-    payment_total = checked(
-      payment_total + payment.amount,
-      "payment reconciliation overflow",
-    )
-    by_origin[payment.origin] = checked(
-      by_origin[payment.origin] + payment.amount,
-      "origin reconciliation overflow",
-    )
+    let units = binary_units(payment.amount)
+    payments += units
+    by_origin[payment.origin] += units
   }
-  let mut calendar_total = 0.0
+  let payment_total = rounded_sum(payments, "payment reconciliation overflow")
+  let mut calendar = 0N
   for amount in self.calendar_payments() {
-    calendar_total = checked(
-      calendar_total + amount,
-      "calendar reconciliation overflow",
-    )
+    calendar += binary_units(amount)
   }
+  let calendar_total = rounded_sum(calendar, "calendar reconciliation overflow")
   let latest = self.total_latest()
   let ultimate = self.total_ultimate()
   let reserve = self.total_reserve()
@@ -56,7 +50,11 @@ pub fn Estimate::reconcile(
   )
   let mut maximum_origin_error = 0.0
   for row in self.origins {
-    let error = (by_origin[row.origin] - row.reserve).abs()
+    let subtotal = rounded_sum(
+      by_origin[row.origin],
+      "origin reconciliation overflow",
+    )
+    let error = (subtotal - row.reserve).abs()
     if error > maximum_origin_error {
       maximum_origin_error = error
     }
@@ -123,7 +121,7 @@ pub fn Estimate::discounted_reserves(
     }
     discounts.push((discount, scaled))
   }
-  let out = Array::make(n, 0.0)
+  let out = Array::make(n, 0N)
   for payment in self.payments() {
     let horizon = payment.calendar - n
     if horizon < 0 || horizon >= n {
@@ -136,10 +134,7 @@ pub fn Estimate::discounted_reserves(
     } else {
       amount
     }
-    out[payment.origin] = checked(
-      out[payment.origin] + discounted,
-      "discounted reserve overflow",
-    )
+    out[payment.origin] += binary_units(discounted)
   }
-  out
+  rounded_totals(out, "discounted reserve overflow")
 }

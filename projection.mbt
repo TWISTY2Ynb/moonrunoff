@@ -16,7 +16,7 @@ pub fn Estimate::projected_cumulative(
     let reserve = self.origins[origin].reserve
     let age = self.origins[origin].age
     let mut remaining = reserve
-    let mut spent = 0.0
+    let mut spent = 0N
     for next in (age + 1)..<triangle.order() {
       let (payment, rest) = self.pattern.allocate(next, remaining)
       remaining = rest
@@ -24,12 +24,10 @@ pub fn Estimate::projected_cumulative(
       if remaining == 0.0 {
         row.push(self.origins[origin].ultimate)
       } else {
-        spent = (spent + payment).min(reserve)
+        spent += binary_units(payment)
+        let paid = rounded_sum(spent, "projected payment overflow").min(reserve)
         row.push(
-          checked(
-            self.origins[origin].latest + spent,
-            "projected cell overflow",
-          ),
+          checked(self.origins[origin].latest + paid, "projected cell overflow"),
         )
       }
     }
@@ -39,6 +37,35 @@ pub fn Estimate::projected_cumulative(
     out.push(row)
   }
   out
+}
+
+///|
+// The operations below are defined cell-wise on cumulative observations.
+// Keep transformed incremental detail only where it reproduces those cells.
+fn transformed_triangle(
+  rows : Array[Array[Double]],
+  increments : Array[Array[Double]],
+) -> Triangle raise RunoffError {
+  let t = Triangle::new(rows)
+  for i, row in rows {
+    let mut prefix = 0N
+    let mut previous = 0.0
+    for j, value in row {
+      let x = increments[i][j]
+      let delta = binary_units(x)
+      if (value == previous && x != 0.0) ||
+        (
+          value != previous &&
+          (x == 0.0 || prefix_value(prefix, delta) != value)
+        ) {
+        increments[i] = incremental_row(row)
+        break
+      }
+      prefix += delta
+      previous = value
+    }
+  }
+  { rows: t.rows, source_increments: Some(increments), }
 }
 
 ///|
@@ -66,7 +93,19 @@ pub fn Triangle::combine(
     }
     rows.push(row)
   }
-  Triangle::new(rows)
+  if self.source_increments is None && other.source_increments is None {
+    return Triangle::new(rows)
+  }
+  let increments = self.incremental()
+  for i, row in other.incremental() {
+    for j, x in row {
+      increments[i][j] = checked(
+        increments[i][j] + x,
+        "combined increment overflow",
+      )
+    }
+  }
+  transformed_triangle(rows, increments)
 }
 
 ///|
@@ -95,5 +134,14 @@ pub fn Triangle::restate(
     }
     rows.push(row)
   }
-  Triangle::new(rows)
+  if self.source_increments is None {
+    return Triangle::new(rows)
+  }
+  let increments = self.incremental()
+  for i, row in increments {
+    for j, x in row {
+      row[j] = checked(x * weights[i], "restated increment overflow")
+    }
+  }
+  transformed_triangle(rows, increments)
 }

@@ -89,9 +89,9 @@ pub fn backtest_score(
   let seen : Map[Int32, Bool] = Map([])
   // Opposing residuals can cancel at several scales, in any order.
   let mut bias = 0N
-  let mut absolute = 0.0
-  let squares : ScaledSquares = { scale: 0.0, sum: 0.0, }
-  let mut observed = 0.0
+  let mut abs_units = 0N
+  let mut maximum = 0.0
+  let mut obs_units = 0N
   for c in cells {
     if c.cutoff < 1 ||
       c.cutoff > 126 ||
@@ -112,44 +112,24 @@ pub fn backtest_score(
       raise Value("holdout error differs from prediction minus observation")
     }
     bias += binary_units(err)
-    absolute = checked(absolute + err.abs(), "holdout absolute error overflow")
-    squares.add(err)
-    observed = checked(observed + c.observed, "holdout observed total overflow")
+    abs_units += binary_units(err.abs())
+    if err.abs() > maximum {
+      maximum = err.abs()
+    }
+    obs_units += binary_units(c.observed)
   }
+  let absolute = rounded_sum(abs_units, "holdout absolute error overflow")
+  let observed = rounded_sum(obs_units, "holdout observed total overflow")
   let count = cells.length().to_double()
   {
     count: cells.length(),
     bias: checked_ratio(rounded_units(bias, 1074), count, "bias"),
     mean_absolute_error: checked_ratio(absolute, count, "mean absolute error"),
-    root_mean_square_error: squares.rms(count),
+    root_mean_square_error: scaled_rms(cells.map(fn(c) { c.error }), maximum),
     weighted_absolute_percentage_error: if observed == 0.0 {
       None
     } else {
       Some(checked_ratio(absolute, observed, "WAPE"))
     },
   }
-}
-
-///|
-// Neumaier compensation retains a small term between opposite large values.
-priv struct SignedSum {
-  mut sum : Double
-  mut correction : Double
-}
-
-///|
-fn SignedSum::add(self : SignedSum, x : Double) -> Unit raise RunoffError {
-  let total = checked(self.sum + x, "signed sum overflow")
-  let lost = if self.sum.abs() >= x.abs() {
-    self.sum - total + x
-  } else {
-    x - total + self.sum
-  }
-  self.correction += lost
-  self.sum = total
-}
-
-///|
-fn SignedSum::value(self : SignedSum) -> Double raise RunoffError {
-  checked(self.sum + self.correction, "corrected sum overflow")
 }

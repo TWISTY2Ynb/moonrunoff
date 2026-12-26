@@ -21,18 +21,21 @@ pub fn CapeCodResult::estimate(self : CapeCodResult) -> Estimate {
 }
 
 ///|
-// Near one, use the independently rounded reported share. For a very
-// large CDF, divide directly so a subnormal reciprocal cannot lose bits.
-fn Pattern::adjust_exposure(
-  self : Pattern,
-  age : Int32,
-  value : Double,
-) -> Double {
-  if self.cdf[age] < 2.0 {
-    value * self.reported[age]
-  } else {
-    value / self.cdf[age]
+// Round a nonnegative rational directly. One extra binary place plus a
+// sticky bit preserves exact halfway cases even at the subnormal boundary.
+fn cape_ratio(
+  num : BigInt,
+  den : BigInt,
+  context : String,
+) -> Double raise RunoffError {
+  let shifted = num << 1075
+  let quotient = shifted / den
+  let sticky = if quotient * den == shifted { 0N } else { 1N }
+  let value = rounded_magnitude((quotient << 1) + sticky, 1076, ToEven)
+  if !finite(value) || (value == 0.0 && !num.is_zero()) {
+    raise Numerical(context)
   }
+  value
 }
 
 ///|
@@ -44,40 +47,41 @@ pub fn cape_cod(
 ) -> CapeCodResult raise RunoffError {
   compatible(triangle, pattern)
   validate_prior(exposure, triangle.order())
-  let mut paid = 0.0
-  let mut adjusted_exposure = 0.0
-  for i in 0..<triangle.order() {
-    if exposure[i] <= 0.0 {
+  let mut paid_units = 0N
+  // Combine all reported shares over the common product of development
+  // factors. Strip powers of two as in make_pattern. Each new exposure
+  // enters before its own factor; the common tail divides every share.
+  let last = triangle.order() - 1
+  let mut weighted = 0N
+  let mut product = 1N
+  let mut places = 0
+  for i, x in exposure {
+    if x <= 0.0 {
       raise Value("exposure must be strictly positive")
     }
-    let age = triangle.order() - i - 1
-    paid = checked(paid + triangle.rows[i][age], "Cape Cod paid overflow")
-    adjusted_exposure = checked(
-      adjusted_exposure + pattern.adjust_exposure(age, exposure[i]),
-      "adjusted exposure overflow",
-    )
-  }
-  // In the subnormal range even a material share can round to zero. Move
-  // the numerator and every exposure together by an exact power of two.
-  let scale = if adjusted_exposure < 1.0e-280 {
-    1.3407807929942597e154
-  } else {
-    1.0
-  }
-  if scale > 1.0 {
-    adjusted_exposure = 0.0
-    for i in 0..<triangle.order() {
-      let age = triangle.order() - i - 1
-      adjusted_exposure += pattern.adjust_exposure(age, exposure[i] * scale)
+    let age = last - i
+    paid_units += binary_units(triangle.rows[i][age])
+    if i > 0 {
+      let f = factor_units(pattern.factors[age], pattern.growth[age])
+      let strip = f.ctz().min(1074)
+      let coeff = f >> strip
+      weighted *= coeff
+      product *= coeff
+      places += 1074 - strip
     }
+    weighted += binary_units(x) << places
   }
-  let denominator = adjusted_exposure
-  adjusted_exposure = denominator / scale
-  if adjusted_exposure <= 0.0 {
-    raise Numerical("adjusted exposure underflow")
-  }
-  let rate = checked(paid * scale / denominator, "Cape Cod rate overflow")
-  if paid > 0.0 && rate < 2.2250738585072014e-308 {
+  let _ = rounded_sum(paid_units, "Cape Cod paid overflow")
+  let den = product * factor_units(pattern.tail, pattern.tail_growth())
+  let adjusted_exposure = cape_ratio(
+    weighted, den, "adjusted exposure outside Double range",
+  )
+  let rate = cape_ratio(
+    paid_units * den,
+    weighted << 1074,
+    "Cape Cod rate outside Double range",
+  )
+  if !paid_units.is_zero() && rate < 2.2250738585072014e-308 {
     raise Numerical("Cape Cod rate underflow")
   }
   let prior : Array[Double] = []

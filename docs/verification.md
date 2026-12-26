@@ -33,7 +33,7 @@ MoonCakes 服务端的构建环境由服务端选择。精确版本的公开构�
 
 - `moon test --deny-warn`：39 个测试块；`python -m unittest discover -s tools -p 'test_*.py'`：14 个测试方法。历史版本的统计不用于替代当前复测。
 - `python tools/cli_contract.py --target wasm-gc`：检查 6 种错误调用、2 个请求错误和 2 个有效模型。验证退出码 2、错误类别及各后端输出通道（RC3 的 wasm-gc 使用标准输出），不以运行时崩溃代替拒绝。另支持 wasm、js 和 native，与 CI 矩阵一致。
-- `python tools/cashflow_differential.py --target wasm-gc`：在原 200 个请求上补充 2 个先验抵消案例及 3 组微小首笔/尾部 × 4 模型，共 214 请求、59,390 项逐笔比较。按每笔预期金额及每行独立准备金分别核验，不能用较大最终值放宽容差；不能漏掉零权重支付行。`tools/differential.py` 另检查结果长度、坐标及优化模式下的断言有效性。
+- `python tools/cashflow_differential.py --target wasm-gc`：在原 200 个请求上补充 2 个先验抵消案例及 3 组微小首笔/尾部 × 4 模型，共 214 请求、59,390 项逐笔比较。三个组合总额均与 `math.fsum` 逐一严格比较；另做 15 个独立输入汇总校验，含换序、微小金额及溢出边界。再用 31 个请求核查增量前缀、三种拟合方法下的四模型准备金、溢出拒绝及极小暴露量的精确分数参考。按每笔预期金额及每行独立准备金分别核验，不能用较大最终值放宽容差；不能漏掉零权重支付行。`tools/differential.py` 另检查结果长度、坐标及优化模式下的断言有效性。
 
 ## 独立预期
 
