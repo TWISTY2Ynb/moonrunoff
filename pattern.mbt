@@ -99,6 +99,17 @@ fn make_pattern(
 }
 
 ///|
+// A growth value may have a finer binary spacing than its displayed
+// factor even above two. Retain it whenever the two roundings agree.
+fn compatible_growth(factor : Double, gain : Double) -> Double {
+  if 1.0 + gain == factor {
+    gain
+  } else {
+    factor - 1.0
+  }
+}
+
+///|
 fn check_growth(factor : Double, growth : Double) -> Unit raise RunoffError {
   nonnegative(growth, "factor growth must be finite and nonnegative")
   if growth != factor - 1.0 && 1.0 + growth != factor {
@@ -173,13 +184,4 @@ pub fn Pattern::reported_fraction(
     raise Shape("age outside pattern")
   }
   self.reported[age]
-}
-
-///|
-fn predict_pair(base : Double, factor : Double, growth : Double) -> Double {
-  if growth < 1.0 {
-    base + base * growth
-  } else {
-    base * factor
-  }
 }

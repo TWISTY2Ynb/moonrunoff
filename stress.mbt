@@ -61,29 +61,28 @@ fn stressed_factor(
   }
   // Round the gain first near one, just like selection. Independently
   // rounding both quantities can put them on opposite sides of a tie.
-  if gain < 1N << 2148 {
-    let g = rounded_units(gain, 2148)
-    (1.0 + g, g)
-  } else {
-    let factor = rounded_units(product, 2148)
-    (factor, factor - 1.0)
-  }
+  let g = rounded_units(gain, 2148)
+  let factor = if g < 1.0 { 1.0 + g } else { rounded_units(product, 2148) }
+  (factor, compatible_growth(factor, g))
 }
 
 ///|
 // Evaluate both portfolio ultimates by Horner's rule from the youngest
 // origin. Common binary scaling keeps cancellation exact across both
 // factors and origins. Strip shared powers of two at each step.
-fn scenario_difference(
+fn scenario_reserves(
   t : Triangle,
   base : Pattern,
   alt : Pattern,
-) -> Double raise RunoffError {
+) -> (Double, Double, Double) raise RunoffError {
+  let mut latest = 0N
   let mut left = 0N
   let mut right = 0N
   let mut scale = 1074
   for age in 0..<t.order() {
-    let paid = binary_units(t.rows[t.order() - 1 - age][age]) << (scale - 1074)
+    let units = binary_units(t.rows[t.order() - 1 - age][age])
+    latest += units
+    let paid = units << (scale - 1074)
     let (a, b) = if age == t.order() - 1 {
       (
         factor_units(base.tail, base.tail_growth()),
@@ -100,7 +99,14 @@ fn scenario_difference(
     right = (right + paid) * (b >> strip)
     scale += 1074 - strip
   }
-  rounded_units(right - left, scale)
+  // Round both totals and their difference from the same exact values;
+  // summing separately rounded rows could even reverse the displayed sign.
+  let paid = latest << (scale - 1074)
+  (
+    rounded_units(left - paid, scale),
+    rounded_units(right - paid, scale),
+    rounded_units(right - left, scale),
+  )
 }
 
 ///|
@@ -110,19 +116,58 @@ pub fn compare_stress(
   stressed : Pattern,
   name~ : String = "scenario",
 ) -> StressResult raise RunoffError {
-  let original = chain_ladder(triangle, base)
-  let scenario = chain_ladder(triangle, stressed)
-  let before = original.total_reserve()
-  let after = scenario.total_reserve()
-  stress_result(
-    name,
-    before,
-    after,
-    if before == 0.0 || after == 0.0 {
-      after - before
-    } else {
-      scenario_difference(triangle, base, stressed)
-    },
+  // Preserve the per-origin overflow and underflow checks of both models.
+  ignore(chain_ladder(triangle, base))
+  ignore(chain_ladder(triangle, stressed))
+  let (before, after, change) = scenario_reserves(triangle, base, stressed)
+  stress_result(name, before, after, change)
+}
+
+///|
+// The radius of a binary64 rounding interval is half a step toward
+// the exact value. Work in units of 2^-1074 to include subnormals.
+fn rounding_step(units : BigInt, toward_zero : Bool) -> BigInt {
+  let shift = (units.bit_length() - 53).max(0)
+  if toward_zero && shift > 0 && units == 1N << (shift + 52) {
+    1N << (shift - 1)
+  } else {
+    1N << shift
+  }
+}
+
+///|
+fn consistent_change(before : Double, after : Double, change : Double) -> Bool {
+  if before == 0.0 || after == 0.0 {
+    return after - before == change
+  }
+  if (after > before && change <= 0.0) || (after < before && change >= 0.0) {
+    return false
+  }
+  let a = binary_units(before)
+  let b = binary_units(after)
+  let c = binary_units(change)
+  let gap = b - a - c
+  if gap == 0N {
+    return true
+  }
+  let positive = gap > 0N
+  let bound = rounding_step(b, positive) +
+    rounding_step(a, !positive) +
+    rounding_step(c.abs(), positive != (change > 0.0))
+  let twice = gap.abs() << 1
+  // At the common endpoint all three roundings must be ties to even.
+  twice < bound ||
+  (
+    twice == bound &&
+    (
+      (
+        before.reinterpret_as_int64() |
+        after.reinterpret_as_int64() |
+        change.reinterpret_as_int64()
+      ) &
+      1L
+    ) ==
+    0L
   )
 }
 
@@ -139,11 +184,8 @@ fn stress_result(
   nonnegative(base_reserve, "base reserve must be finite nonnegative")
   nonnegative(stressed_reserve, "stressed reserve must be finite nonnegative")
   // Two independently rounded totals need not reproduce the unrounded change.
-  let gap = stressed_reserve - base_reserve
-  let tolerance = base_reserve.max(stressed_reserve) * 6.0e-14
   if !finite(change) ||
-    (gap - change).abs() > tolerance ||
-    ((base_reserve == 0.0 || stressed_reserve == 0.0) && gap != change) {
+    !consistent_change(base_reserve, stressed_reserve, change) {
     raise Value("inconsistent stress change")
   }
   {

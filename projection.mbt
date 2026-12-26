@@ -20,16 +20,22 @@ pub fn Estimate::projected_cumulative(
     for next in (age + 1)..<triangle.order() {
       let (payment, rest) = self.pattern.allocate(next, remaining)
       remaining = rest
-      spent = (spent + payment).min(reserve)
-      row.push(
-        checked(self.origins[origin].latest + spent, "projected cell overflow"),
-      )
+      // Settle rounding at the final payment, not a subsequent flat period.
+      if remaining == 0.0 {
+        row.push(self.origins[origin].ultimate)
+      } else {
+        spent = (spent + payment).min(reserve)
+        row.push(
+          checked(
+            self.origins[origin].latest + spent,
+            "projected cell overflow",
+          ),
+        )
+      }
     }
     if self.pattern.tail_growth() > 0.0 {
       row.push(self.origins[origin].ultimate)
     }
-    // Ultimate is exact at the final development or tail column.
-    row[row.length() - 1] = self.origins[origin].ultimate
     out.push(row)
   }
   out

@@ -123,11 +123,7 @@ fn estimate_pair_column(
   }
   (
     { age, factor, pairs, skipped_zero, numerator, denominator, },
-    if growth < 1.0 {
-      growth
-    } else {
-      factor - 1.0
-    },
+    compatible_growth(factor, growth),
   )
 }
 

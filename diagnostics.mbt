@@ -22,27 +22,24 @@ pub fn pair_diagnostics(
   compatible(triangle, pattern)
   let out : Array[PairDiagnostic] = []
   for age in 0..<(triangle.order() - 1) {
+    let multiplier = factor_units(pattern.factors[age], pattern.growth[age])
     for origin in 0..<(triangle.order() - age - 1) {
       let base = triangle.rows[origin][age]
       let observed = triangle.rows[origin][age + 1]
-      let expected = checked(
-        predict_pair(base, pattern.factors[age], pattern.growth[age]),
-        "diagnostic expected overflow",
+      // Never subtract a rounded prediction: even a factor well above
+      // one can hide a whole unit of error when multiplied by a large base.
+      let product = binary_units(base) * multiplier
+      let expected = rounded_units(product, 2148)
+      let residual = rounded_units(
+        (binary_units(observed) << 1074) - product,
+        2148,
       )
       let ratio = if base == 0.0 {
         None
       } else {
         Some(checked(observed / base, "diagnostic ratio overflow"))
       }
-      out.push({
-        origin,
-        age,
-        base,
-        observed,
-        expected,
-        residual: observed - expected,
-        ratio,
-      })
+      out.push({ origin, age, base, observed, expected, residual, ratio, })
     }
   }
   out

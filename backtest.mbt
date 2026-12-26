@@ -29,10 +29,10 @@ pub fn holdout(
   for origin in 1..<=cutoff {
     let age = cutoff - origin + 1
     let base = historical.rows[origin][age - 1]
-    let predicted = checked(
-      predict_pair(base, fitted[age - 1].factor, growth[age - 1]),
-      "holdout prediction overflow",
-    )
+    // Round the forecast once. Scoring uses this published prediction,
+    // unlike diagnostics that measure the unrounded model residual.
+    let multiplier = factor_units(fitted[age - 1].factor, growth[age - 1])
+    let predicted = rounded_units(binary_units(base) * multiplier, 2148)
     let observed = triangle.rows[origin][age]
     out.push({
       cutoff,
