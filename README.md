@@ -2,13 +2,13 @@
 
 MoonRunoff 用 MoonBit 实现累计已支付赔款三角、确定性准备金模型、未来支付分解和历史留出回测。准备金分析人员、暴露量数据工程师和模型复核人员可以复用同一组校验与数值 API，也可以通过 JSON 请求引擎集成到服务或命令行任务。代码采用 MIT 许可证。
 
-- 模块：`TWISTY2Ynb/moonrunoff@0.1.11`
+- 模块：`TWISTY2Ynb/moonrunoff@0.1.12`
 - [GitHub 源码](https://github.com/TWISTY2Ynb/moonrunoff)
 - [MoonCakes 中文说明及 API](https://mooncakes.io/docs/TWISTY2Ynb/moonrunoff)
 - [CI](https://github.com/TWISTY2Ynb/moonrunoff/actions/workflows/ci.yml)
 - [数值合同](docs/architecture.md)、[请求协议](docs/request.md)、[查重与参考边界](docs/competition/duplicate-check.md)、[验证方法](docs/verification.md)
 
-> 0.1.11 修正组合汇总对输入顺序的依赖：大额之后的多笔小额不再被逐笔舍掉；对账、现金流、压力情景和回测也纳入回归验证。
+> 0.1.12 澄清工具链要求，更新安装和快速开始说明。公开 API 和数值行为不变。详见[更新记录](CHANGELOG.md)。
 
 > 0.1.9 修正了按窗口拟合时示例丢失微小增长的问题。累计因子和已报告比例分别从保留增长量的乘积计算，不再逐期舍入。正的发展增量在缩放、重述或组合后完全消失时会报错（主动置零权重除外）。使用 `audit:true` 可查看自动选择的 `factor_excess`。CLI 拒绝多余参数；模型和先验必须写在请求 JSON 中。
 
@@ -24,25 +24,32 @@ MoonRunoff 用 MoonBit 实现累计已支付赔款三角、确定性准备金模
 
 ## 环境和安装
 
-需要 MoonBit **moonc 1.0.0-rc1 或更新版本**；本项目当前发布与 CI 固定使用 `moonc v1.0.0-rc3+59b6157b9`、`moon 0.1.20261218`、`moonrun 0.1.20261218`。CI 下载官方同版本编译器及 core，并逐项断言这三个工具版本，避免 latest 漂移。JavaScript 后端的 CI 使用 Node.js 22；原生后端需要可用的 C 编译工具链。库只依赖随工具链提供的 `moonbitlang/core`。最低版本检查支持 RC 预发行版本，并在 Python 普通和 `-O` 模式下执行相同校验。检查脚本从 `moon version --all --json` 读取实际选中的编译器路径和版本。若设置了 `MOON_TOOLCHAIN_ROOT`，还要求该路径与根目录内的编译器指向同一文件。`MOON_HOME` 可以只是依赖缓存。
+推荐工具链与验证基线：**`moonc >= 1.0.0-rc3`**。运行 `moon version --all`，查看 `moonc` 一行的编译器版本，不要用 `moon` 的版本号判断。
 
-MoonCakes 服务端独立选择构建环境；本项目的 CI 固定版本不代表服务端也使用相同版本。服务端实际行为以该精确发布版本的公开构建日志为准，未输出工具版本时不作版本一致性声明。
+CI 固定使用 `moonc v1.0.0-rc3+59b6157b9`、`moon 0.1.20261218`、`moonrun 0.1.20261218`。库只依赖工具链自带的 `moonbitlang/core`。以下示例默认使用 wasm-gc；JavaScript 后端的 CI 使用 Node.js 22，原生后端需要 C 编译工具链。
 
-在你的 MoonBit 项目目录运行：
+在自己的 MoonBit 模块根目录运行以下命令。若 MoonCakes 尚未收录指定版本，或你只想试用示例和 CLI，可[直接运行源码示例](#从源码运行三条工作流)，无需添加依赖。
 
 ```sh
 moon update
-moon add TWISTY2Ynb/moonrunoff@0.1.11
+moon add TWISTY2Ynb/moonrunoff@0.1.12
 ```
 
-在消费者包的 `moon.pkg` 中声明：
+## 快速开始
+
+安装依赖后，在你的模块根目录下新建 `demo/` 目录，放入以下两个文件。
+
+`demo/moon.pkg`：
 
 ```moonbit
-import { "TWISTY2Ynb/moonrunoff" @runoff }
+import {
+  "TWISTY2Ynb/moonrunoff" @runoff,
+}
+
 pkgtype(kind: "executable")
 ```
 
-在 `main.mbt` 中写入以下最小可运行样例：
+`demo/main.mbt`：
 
 ```moonbit
 fn main raise {
@@ -59,7 +66,21 @@ fn main raise {
 }
 ```
 
-执行 `moon run .`。按事故期的最终赔款约为 `[180,216,252]`，未付准备金约为 `[0,36,112]`，总计约为 `148`。输出是 `moonrunoff/v1` JSON。Double 有舍入误差，不要使用十进制字符串完全相等作为验收条件。
+在模块根目录执行 `moon run demo`，或在 `demo/` 中执行 `moon run .`。输出的 `moonrunoff/v1` JSON 中，按事故期的最终赔款约为 `[180,216,252]`，未付准备金约为 `[0,36,112]`，`total_reserve` 约为 `148`。Double 有舍入误差，比较结果时请使用容差。
+
+## 从源码运行三条工作流
+
+```sh
+git clone https://github.com/TWISTY2Ynb/moonrunoff.git
+cd moonrunoff
+moon run examples/claims
+moon run examples/exposure
+moon run examples/review
+```
+
+`claims` 从坐标 CSV 导入并估计 CL、对账、输出 JSON；`exposure` 在同一三角上分别运行 BF、Benktander 和 Cape Cod；`review` 使用因子窗口/手工覆盖和尾因子，输出残差、历史留出与压力报告。当前源码中，`review` 在相同尾因子 1.05 下分别断言全量、最近两对、再覆盖最后一期的准备金约为 535.7701、569.2414、392.6966。历史留出结果是按各时间截面独立重拟合的基线，不是对整套覆盖方案的回测。每个例子含结果断言，失败时进程返回非零。
+
+下文的 CLI 示例和开发命令都在 MoonRunoff 源码根目录执行。
 
 ## 0.1.5 请求校验：整数不能靠舍入得到
 
@@ -76,18 +97,6 @@ moon run cmd/moonrunoff -- --request '{"triangle":[[1,1.001,1.1011,1.1011],[1,1.
 ```
 
 最年轻事故期的准备金约为 `0.1011`，未来发展期支付约为 `[0.001, 0.1001, 0]`；应输出完整 `moonrunoff/v1` 报告。零发展不应产生负支付；Double 精度下按容差对账，不承诺十进制精确会计。
-
-## 从源码运行三条工作流
-
-```sh
-git clone https://github.com/TWISTY2Ynb/moonrunoff.git
-cd moonrunoff
-moon run examples/claims
-moon run examples/exposure
-moon run examples/review
-```
-
-`claims` 从坐标 CSV 导入并估计 CL、对账、输出 JSON；`exposure` 在同一三角上分别运行 BF、Benktander 和 Cape Cod；`review` 使用因子窗口/手工覆盖和尾因子，输出残差、历史留出与压力报告。当前源码中，`review` 在相同尾因子 1.05 下分别断言全量、最近两对、再覆盖最后一期的准备金约为 535.7701、569.2414、392.6966。历史留出结果是按各时间截面独立重拟合的基线，不是对整套覆盖方案的回测。每个例子含结果断言，失败时进程返回非零。
 
 ## CLI 与服务接入
 
@@ -142,6 +151,8 @@ moon run cmd/moonrunoff -- --request '{"triangle":[[10,100,100],[10,20],[10]],"a
 
 ## 开发和复现
 
+`tools/check_toolchain.py` 保留了历史兼容下限，不能代替对[当前验证基线](#环境和安装)的核对。请先查看 `moon version --all` 输出的 `moonc` 行。
+
 ```sh
 python tools/check_toolchain.py
 python -m unittest discover -s tools -p 'test_*.py'
@@ -151,6 +162,7 @@ moon fmt --check
 moon check --deny-warn
 moon test --deny-warn
 moon build --deny-warn
+python tools/cli_contract.py --target wasm-gc
 python tools/differential.py
 python tools/cashflow_differential.py --target wasm-gc
 moon test --deny-warn --enable-coverage

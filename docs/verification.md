@@ -2,7 +2,11 @@
 
 ## 工具链及平台
 
-当前验收基线：moonc v1.0.0-rc3+59b6157b9，moon/moonrun 0.1.20261218；最低 moonc 仍为 1.0.0-rc1。CI 从官方固定 URL 下载同版本 compiler/core，逐项断言三个工具版本。工具链门禁使用 `moon version --all --json` 报告的实际 `moonc` 路径与版本，不从缓存位置推断。0.1.3 的 RC1 作为历史兼容验证保留。旧版 0.10.22 的派生语法迁移保持不变；RC1 不再通过已弃用的 JSON 深度参数限制输入，而是在调用标准 JSON 解析器前用常量空间扫描限制容器深度，保留字符串转义、重复键拒绝和 1 Mi 输入上限。Windows 本地实际完成 wasm-gc、wasm、js 的严格 check/build/test 和三个工作流；native check 通过，但本机没有可用 C 编译器，未完成 native build/test。Linux native 使用 Ubuntu（WSL）与对应提交的 Actions 分别验证，不声称 Windows native 已通过。
+推荐工具链与验证基线为 `moonc >= 1.0.0-rc3`。本地复现时请核对 `moon version --all` 输出的 `moonc` 行。CI 从官方固定地址下载配套的编译器和 core，逐项核对 `moonc v1.0.0-rc3+59b6157b9`、`moon 0.1.20261218`、`moonrun 0.1.20261218`。
+
+`tools/check_toolchain.py` 从 `moon version --all --json` 读取实际使用的编译器路径和版本，不从缓存位置推断。脚本保留历史兼容下限，通过检查不代表满足当前验证基线。旧版工具链的测试记录仅适用于对应的历史版本。
+
+Windows 本地实际完成 wasm-gc、wasm、js 的严格 check/build/test 和三个工作流；native check 通过，但本机没有可用 C 编译器，未完成 native build/test。Linux native 使用 Ubuntu（WSL）与对应提交的 Actions 分别验证，不声称 Windows native 已通过。
 
 MoonCakes 服务端的构建环境由服务端选择。精确版本的公开构建日志能证明执行了哪些检查、文档及构建任务，但若未输出编译器版本，就不能据此断言服务端使用了上述固定工具链。
 
